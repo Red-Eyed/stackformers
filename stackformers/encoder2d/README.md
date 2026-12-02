@@ -11,42 +11,84 @@ another implementation of `SpatialTransform2d`. Input and output use the same
 `PaddedTensor2d` or `PackedTensor2d` representation. Final normalization returns the
 whole record so validity, physical positions, and extents remain available.
 
+For consecutive blocks with the same windows, use `WindowEncoderStage2d`. It
+partitions the spatial record once per forward call, prepares its coordinate frame
+once, runs an injected 1D encoder, and merges once. Packed sorting, gathering, and
+restoration therefore happen per stage rather than per block. The stage reuses the
+existing `EncoderLike` protocol; no new 1D block contract is introduced.
+
+The deployment composition preserves sandwich normalization, explicit Q/K
+normalization, and HardSwishGLU. These choices live outside the stage adapter:
+
 ```python
 import torch.nn as nn
-
 from stackformers import (
-    CrossAttnPooling2d,
-    Encoder2d,
-    PaddedTensor2d,
-    SwiGLU,
-    SwiGLUConfig,
-    TransformerLayer2d,
-    WindowSelfAttention2d,
+    Encoder,
+    HardSwishGLUConfig,
+    NormalizedWindowCoordinates,
+    PackedSelfAttentionConfig,
+    RoPENDConfig,
+    SandwichNormTransformerLayer,
+    WindowEncoderStage2d,
+    build_ff,
+    build_pos_encoding,
+    build_self_attn,
 )
 
-
-def block() -> TransformerLayer2d:
-    """Construct independent modules for one spatial residual block."""
-    return TransformerLayer2d(
-        self_attn=WindowSelfAttention2d(96, window_size=(4, 4), num_heads=4),
-        ff=SwiGLU(SwiGLUConfig(dim=96)),
-        norm_attn=nn.RMSNorm(96),
-        norm_ff=nn.RMSNorm(96),
+blocks = [
+    SandwichNormTransformerLayer(
+        self_attn=build_self_attn(
+            PackedSelfAttentionConfig(dim=96, heads=4, dim_head=24, qk_norm=True),
+            build_pos_encoding(RoPENDConfig(dim_head=24, r_min=1.0, r_max=3.0)),
+        ),
+        ff=build_ff(HardSwishGLUConfig(dim=96)),
+        norm_attn_pre=nn.RMSNorm(96),
+        norm_attn_post=nn.RMSNorm(96),
+        norm_ff_pre=nn.RMSNorm(96),
+        norm_ff_post=nn.RMSNorm(96),
     )
-
-
-encoder = Encoder2d(
-    layers=[
-        block(),
-        CrossAttnPooling2d(96, window_size=(4, 4), output_window_size=(1, 2)),
-        block(),
-    ],
-    final_norm=nn.RMSNorm(96),
+    for _ in range(2)
+]
+stage = WindowEncoderStage2d(
+    encoder=Encoder(blocks, final_norm=nn.Identity()),
+    window_size=(4, 4),
+    coordinates=NormalizedWindowCoordinates((4, 4)),
 )
-source = PaddedTensor2d.from_list(grids, abs_positions=positions)
-output = encoder(source)
-packed_output = encoder(source.to_packed())
 ```
+
+The complete [spatial encoder example](../../examples/spatial_encoder.py) places
+pure cross-attention pooling between two such stages, with Q/K normalization
+explicitly enabled in pooling too. It supports padded and packed records and
+nonuniform supplied coordinates. Head counts, rotary calibration, feed-forward
+choice, and all norms remain caller-owned. The generic pre-norm
+`TransformerLayer2d` remains available as a separate topology.
+
+## Shared partition contract
+
+A stage's injected 1D encoder must preserve feature width, token count, and ordering,
+respect source validity and sequence boundaries, and use the supplied coordinates.
+Its blocks must operate in the same prepared window partition; internal shifts or
+resolution changes require a new spatial stage. A changed feature shape is rejected
+before spatial reassembly. The existing attention modules continue to select packed
+kernels and hardware fallbacks. The adapter does not reimplement residuals or norms.
+
+Window preparation and its bound inverse exist only within the current forward
+call. Different widths, masks, topology, and physical coordinates are prepared
+again on the next call. No persistent topology or autograd cache is introduced.
+Original physical positions and validity remain in the returned record. Invalid
+padded outputs are zeroed before merging, even if injected norms or FFNs have bias.
+Actual latency savings and dynamic-width export require measurement; they have
+not been validated for this revision.
+
+## Encoder consumers
+
+`Encoder2dLike` is the structural, runtime-checkable protocol for components that
+consume an entire spatial encoder. It inherits the layout-preserving signatures
+of `SpatialTransform2d`, allowing alternative backbones without duplicating their
+padded/packed interface. Unlike the 1D `EncoderLike`, it returns the complete 2D
+record rather than only feature values. Resolution may change, with all output
+metadata kept consistent. `Encoder2d` and `WindowEncoderStage2d` satisfy it
+structurally; neither imports or inherits the protocol.
 
 ## Residual and metadata contracts
 
@@ -70,8 +112,8 @@ separate from the records.
 
 ## Extension and registration
 
-Add another normalization topology as a separate `SpatialTransform2d`; the encoder
-needs no changes. Replace attention through `SelfAttn2d`, and its internal 1D
+Reuse other existing 1D normalization topologies inside `WindowEncoderStage2d`
+without changing the adapter, or add another `SpatialTransform2d` implementation. Replace attention through `SelfAttn2d`, and its internal 1D
 attention or geometry through the attention layer's independent collaborators.
 Existing 1D attention remains responsible for kernel selection and GPU fallbacks.
 Repeated blocks with fixed non-overlapping windows do not communicate across window

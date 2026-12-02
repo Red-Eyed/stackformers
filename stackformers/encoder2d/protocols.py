@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, overload
+from typing import TYPE_CHECKING, Protocol, overload, runtime_checkable
 
 if TYPE_CHECKING:
     from stackformers.attention2d.sequence import PackedTensor2d, PaddedTensor2d
@@ -25,3 +25,13 @@ class SpatialTransform2d(Protocol):
     def __call__(self, input: PackedTensor2d) -> PackedTensor2d:
         """Transform valid packed tokens and update their spatial metadata."""
         ...
+
+
+@runtime_checkable
+class Encoder2dLike(SpatialTransform2d, Protocol):
+    """Any spatial encoder returning embeddings with their spatial record metadata.
+
+    Encoder consumers use this contract instead of depending on Encoder2d or a
+    concrete backbone. Encoders may reduce resolution but preserve the padded or
+    packed representation, keeping physical coordinates and validity consistent.
+    """

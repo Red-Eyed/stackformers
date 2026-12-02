@@ -18,6 +18,11 @@ MINOR for backwards-compatible features, PATCH for bug fixes and internal change
 
 ### New Features
 
+- Add `WindowEncoderStage2d` to share one partition and coordinate preparation
+  across injected 1D encoder blocks, and `Encoder2dLike` for spatial encoder consumers.
+  The composition example preserves sandwich normalization, explicit Q/K
+  normalization, and HardSwishGLU.
+
 - Add `TransformerLayer2d` pre-norm residual blocks and `Encoder2d` for composable
   spatial stages. Reuse injected feed-forward and normalization modules, preserve
   padded/packed spatial records, and place pooling between residual blocks.

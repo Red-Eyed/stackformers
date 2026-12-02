@@ -79,7 +79,13 @@ from stackformers.decoder_cache import (
     DecoderCrossAttentionCacheBuilder,
 )
 from stackformers.encoder import Encoder
-from stackformers.encoder2d import Encoder2d, SpatialTransform2d, TransformerLayer2d
+from stackformers.encoder2d import (
+    Encoder2d,
+    Encoder2dLike,
+    SpatialTransform2d,
+    TransformerLayer2d,
+    WindowEncoderStage2d,
+)
 from stackformers.feedforward import (
     GEGLU,
     GELUFFN,
@@ -190,6 +196,8 @@ from stackformers.sequence import (
 
 __all__ = [
     "Encoder2d",
+    "Encoder2dLike",
+    "WindowEncoderStage2d",
     "TransformerLayer2d",
     "SpatialTransform2d",
     "SelfAttn2d",
