@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc2]
+
+### Bug Fixes
+
+- Resolve `Encoder2d` stages through their registered module slots so replacement
+  changes forward execution and checkpoint state together, preserving parameter names.
+- Accumulate pooling centroids in at least float32 while retaining float64 geometry,
+  avoiding float16 overflow for finite physical coordinate means.
+- Remove a local coordinate origin before reducing normalization precision so small
+  float64 separations survive around large physical offsets.
+
 ## [6.0.0rc1]
 
 ### Backwards Incompatible Changes

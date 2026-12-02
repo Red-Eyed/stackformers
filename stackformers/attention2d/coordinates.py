@@ -8,6 +8,7 @@ import torch
 from einops import rearrange
 
 from stackformers.attention2d._geometry_module import GeometryModule
+from stackformers.attention2d.geometry_precision import accumulation_positions
 from stackformers.attention2d.windows import validate_window
 from stackformers.sequence import PackedTensor, PaddedTensor, materialize_padding_mask
 
@@ -79,11 +80,15 @@ class NormalizedWindowCoordinates(GeometryModule):
         """Normalize dense window geometry without data-dependent token selection."""
         valid = materialize_padding_mask(context)
         with torch.autocast(device_type=context.x.device.type, enabled=False):
-            positions = context.abs_positions.float()
+            positions = accumulation_positions(context.abs_positions)
             safe = positions.masked_fill(~rearrange(valid, "b s -> b s 1"), 0)
+            first = valid.to(torch.int64).argmax(dim=1)
+            first_indices = rearrange(first, "b -> b 1 1").expand(-1, 1, 2)
+            origin = safe.gather(1, first_indices)
+            relative = (safe - origin).masked_fill(~rearrange(valid, "b s -> b s 1"), 0)
             count = valid.sum(dim=1).clamp_min(1)
-            center = safe.sum(dim=1) / rearrange(count, "b -> b 1")
-            grid = rearrange(safe, "b (h w) c -> b h w c", h=self.window[0])
+            center = relative.sum(dim=1) / rearrange(count, "b -> b 1")
+            grid = rearrange(relative, "b (h w) c -> b h w c", h=self.window[0])
             mask = rearrange(valid, "b (h w) -> b h w", h=self.window[0])
             vertical = mask[:, 1:, :] & mask[:, :-1, :]
             horizontal = mask[:, :, 1:] & mask[:, :, :-1]
@@ -96,13 +101,14 @@ class NormalizedWindowCoordinates(GeometryModule):
         def transform(queries: PaddedTensor) -> PaddedTensor:
             """Reuse the source frame rather than recalibrating on query geometry."""
             with torch.autocast(device_type=queries.x.device.type, enabled=False):
-                positions = queries.abs_positions.float()
-                normalized = (positions - rearrange(center, "b c -> b 1 c")) / rearrange(
+                positions = accumulation_positions(queries.abs_positions)
+                relative = positions - origin
+                normalized = (relative - rearrange(center, "b c -> b 1 c")) / rearrange(
                     scale, "b c -> b 1 c"
                 )
                 valid = materialize_padding_mask(queries)
                 normalized = normalized.masked_fill(~rearrange(valid, "b n -> b n 1"), 0)
-            return queries._replace(abs_positions=normalized)
+            return queries._replace(abs_positions=normalized.float())
 
         return transform(context), transform
 
@@ -113,23 +119,27 @@ class NormalizedWindowCoordinates(GeometryModule):
         lengths = context.cu_seqlens.diff()
         owners = _owners(context)
         with torch.autocast(device_type=context.x.device.type, enabled=False):
-            positions = context.abs_positions.float()
-            sums = positions.new_zeros((lengths.shape[0], 2)).index_add(0, owners, positions)
+            positions = accumulation_positions(context.abs_positions)
+            padded_positions = torch.cat((positions, positions.new_zeros((1, 2))))
+            origins = padded_positions[context.cu_seqlens[:-1].to(torch.int64)]
+            origins = origins.masked_fill(rearrange(lengths == 0, "b -> b 1"), 0)
+            relative = positions - origins[owners]
+            sums = positions.new_zeros((lengths.shape[0], 2)).index_add(0, owners, relative)
             centers = sums / rearrange(lengths.clamp_min(1), "b -> b 1")
             scales = torch.stack(
-                [self._packed_spacing(positions, owners, slots, lengths, axis) for axis in (0, 1)],
+                [self._packed_spacing(relative, owners, slots, lengths, axis) for axis in (0, 1)],
                 dim=-1,
             )
-            normalized_context = (positions - centers[owners]) / scales[owners]
+            normalized_context = ((relative - centers[owners]) / scales[owners]).float()
 
         def transform(queries: PackedTensor) -> PackedTensor:
             """Transform independently sized packed queries in their corresponding source frames."""
             query_owners = _owners(queries)
             with torch.autocast(device_type=queries.x.device.type, enabled=False):
-                normalized = (queries.abs_positions.float() - centers[query_owners]) / scales[
-                    query_owners
-                ]
-            return queries._replace(abs_positions=normalized)
+                positions = accumulation_positions(queries.abs_positions)
+                relative = positions - origins[query_owners]
+                normalized = (relative - centers[query_owners]) / scales[query_owners]
+            return queries._replace(abs_positions=normalized.float())
 
         return context._replace(abs_positions=normalized_context), transform
 

@@ -90,6 +90,19 @@ column neighbours for the second. Missing neighbours are excluded; an axis with
 no pairs or zero mean separation uses scale one. Nonuniform spacing remains
 nonuniform. Packed geometry uses stored tokens without a padded canvas.
 
+Coordinate arithmetic promotes float16 and bfloat16 to float32 and retains supplied
+float64 precision. Normalization subtracts a valid local source origin before
+computing its centered offsets; only the final normalized attention coordinates
+are converted to float32. Query transforms reuse that same source origin and frame.
+This preserves small representable separations around a large float64 origin.
+
+Spacing estimates depend on valid adjacent pairs. Removing tokens can change the
+estimated scale or select the unit fallback, even for the remaining physical
+positions. Use an explicit physical-coordinate policy and calibrated RoPEND when
+remaining source positions must retain the same coordinate scale after masking.
+This data-dependent normalization policy remains a research choice, not a claim
+of invariance to token removal.
+
 This removes overall per-window translation and axis scale from default attention.
 For example, source coordinates `[0, 1, 2, 3]` and pooled coordinates
 `[0.5, 2.5, 4.5, 6.5]` have the same normalized offsets. Successive pooling stages
@@ -134,6 +147,16 @@ Anchors are computed before attention from geometry alone and remain the output
 `abs_positions`. They are not recomputed using feature-dependent attention weights.
 Coordinates retain their floating point dtype under AMP. The integer output tile
 is row-major, with extents `ceil(H/wh)*oh` by `ceil(W/ww)*ow` and unchanged channels.
+
+Centroid sums and counts use at least float32 accumulation, preserving float64 when
+supplied. Physical anchors are cast back to the input coordinate dtype only after
+the mean is computed, avoiding float16 overflow from otherwise finite centroids.
+
+Default RoPEND computes rotary phases without coordinate autograd. A trainable
+coordinate or query-position strategy requires an injected positional encoding
+that differentiates through its coordinates to learn from the feature loss.
+Returning differentiable physical output positions alone does not establish that
+attention propagates gradients to geometry.
 
 ## Independent extension points
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import torch
 from einops import rearrange, repeat
 
+from stackformers.attention2d.geometry_precision import accumulation_positions
 from stackformers.sequence import (
     PackedTensor,
     PaddedTensor,
@@ -50,13 +51,15 @@ def padded_queries(
     """Build query anchors from valid supplied coordinates before attention."""
     valid = materialize_padding_mask(context)
     with torch.autocast(device_type=context.x.device.type, enabled=False):
-        positions = context.abs_positions.masked_fill(~rearrange(valid, "b s -> b s 1"), 0)
+        positions = accumulation_positions(context.abs_positions)
+        positions = positions.masked_fill(~rearrange(valid, "b s -> b s 1"), 0)
         selected = rearrange(valid, "b s -> b 1 s") & rearrange(regions, "n s -> 1 n s")
         membership = selected.to(positions.dtype)
         counts = membership.sum(dim=-1)
         sums = membership @ positions
         window_counts = valid.sum(dim=-1).to(positions.dtype)
         anchors = _centroids(sums, counts, positions.sum(dim=1), window_counts)
+        anchors = anchors.to(dtype=context.abs_positions.dtype)
     query_valid = repeat(valid.any(dim=-1), "b -> b n", n=features.shape[0])
     values = repeat(features, "n d -> b n d", b=context.x.shape[0])
     return PaddedTensor(values, query_valid, anchors)
@@ -77,7 +80,7 @@ def packed_queries(
     )
     batch, queries = lengths.shape[0], features.shape[0]
     with torch.autocast(device_type=context.x.device.type, enabled=False):
-        positions = context.abs_positions
+        positions = accumulation_positions(context.abs_positions)
         membership = rearrange(regions[:, source_slots], "n nt -> nt n").to(positions.dtype)
         weighted_positions = rearrange(membership, "nt n -> nt n 1") * rearrange(
             positions, "nt c -> nt 1 c"
@@ -90,6 +93,7 @@ def packed_queries(
             0, owners, positions
         )
         anchors = _centroids(sums, counts, window_sums, lengths.to(positions.dtype))
+        anchors = anchors.to(dtype=context.abs_positions.dtype)
     valid = repeat(lengths > 0, "b -> b n", n=queries)
     values = repeat(features, "n d -> b n d", b=batch)
     query_lengths = (lengths > 0).to(torch.int64) * queries

@@ -119,10 +119,14 @@ Existing 1D attention remains responsible for kernel selection and GPU fallbacks
 Repeated blocks with fixed non-overlapping windows do not communicate across window
 boundaries until a later stage regroups those windows.
 
-The encoder stores a fixed tuple of stages and registers module stages under
-`layer_0`, `layer_1`, etc. Stateless callables can implement the same protocol;
-stateful collaborators must be `nn.Module` instances. Parameters and buffers of
-module stages participate in optimization, device moves, and state dictionaries.
+The encoder stores a fixed order of registered stage names, `layer_0`, `layer_1`,
+etc. Its `layers` property resolves the current modules from that registry; it
+does not retain a second set of execution references. Replacing a stage through
+`set_submodule` changes execution, parameter discovery, and checkpoint state
+together. Existing checkpoint parameter names are preserved. Stateless callables
+use a module adapter in the same registered slots; stateful collaborators must
+be `nn.Module` instances. Parameters and buffers participate in optimization,
+device moves, and state dictionaries.
 Construct separate block instances unless intentional parameter sharing is desired.
 Use an identity module when final normalization is unwanted.
 
@@ -136,3 +140,8 @@ model or encode arbitrary custom policy configuration.
 This release candidate has static checks only. Compute, gradient, checkpoint, and
 ONNX Runtime tests have not been run for this revision. The padded-record path is
 intended for dynamic spatial export; custom collaborators must also support export.
+
+Shared spatial preparation removes per-block partitioning, not all layout work.
+The existing packed attention fallback still pads projected Q/K/V and gathers its
+output on each attention call. Packed and directly padded execution therefore need
+separate target-device measurements; partition reuse does not establish a speedup.

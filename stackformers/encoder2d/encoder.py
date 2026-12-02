@@ -7,6 +7,7 @@ import torch.nn as nn
 from typing_extensions import override
 
 from stackformers.attention2d.sequence import PackedTensor2d, PaddedTensor2d
+from stackformers.encoder2d._callable_stage import CallableStage
 from stackformers.encoder2d.protocols import SpatialTransform2d
 from stackformers.encoder2d.tokenwise import apply_tokenwise
 from stackformers.norm.protocols import Norm
@@ -18,11 +19,16 @@ class Encoder2d(nn.Module):
     def __init__(self, layers: Sequence[SpatialTransform2d], final_norm: Norm) -> None:
         """Register module stages while allowing stateless structural implementations."""
         super().__init__()
-        self.layers = tuple(layers)
-        for index, layer in enumerate(self.layers):
-            if isinstance(layer, nn.Module):
-                self.add_module(f"layer_{index}", layer)
+        self._layer_names = tuple(f"layer_{index}" for index in range(len(layers)))
+        for name, layer in zip(self._layer_names, layers, strict=True):
+            module = layer if isinstance(layer, nn.Module) else CallableStage(layer)
+            self.add_module(name, module)
         self.final_norm = final_norm
+
+    @property
+    def layers(self) -> tuple[nn.Module, ...]:
+        """Resolve the current registered stages so module replacement changes execution too."""
+        return tuple(self.get_submodule(name) for name in self._layer_names)
 
     @overload
     def forward(self, input: PaddedTensor2d) -> PaddedTensor2d:
