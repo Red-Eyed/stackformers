@@ -138,8 +138,8 @@ def test_width_schedule_failure_is_data_then_value_error(
 
 
 @pytest.mark.parametrize(("dim_head", "divisor"), [(3, 2), (6, 4)])
-def test_rotary_width_keeps_constructor_assertion(dim_head: int, divisor: int) -> None:
-    """The core carries AssertionError while the existing constructors still raise it."""
+def test_rotary_width_validation_boundary(dim_head: int, divisor: int) -> None:
+    """1D retains its constructor assertion; calibrated 2D validates geometry in its config."""
     match divisor:
         case 2:
             message = "dim_head must be even for RoPE"
@@ -147,12 +147,16 @@ def test_rotary_width_keeps_constructor_assertion(dim_head: int, divisor: int) -
             message = "dim_head must be divisible by 4 for 2-D RoPE"
     outcome = rotary_head_width(dim_head, divisor, message)
     assert isinstance(outcome, Err)
+    if divisor == 4:
+        with pytest.raises(ValueError, match="divisible by 2"):
+            RoPE2DConfig(dim_head=dim_head, r_min=1.0, r_max=64.0)
+        return
     with pytest.raises(AssertionError) as caught:
         match divisor:
             case 2:
                 RotaryEmbedding1D(RoPE1DConfig(dim_head=dim_head))
             case _:
-                RotaryEmbedding2D(RoPE2DConfig(dim_head=dim_head))
+                RotaryEmbedding2D(RoPE2DConfig(dim_head=dim_head, r_min=1.0, r_max=64.0))
     assert caught.value.args == outcome.error.args
 
 

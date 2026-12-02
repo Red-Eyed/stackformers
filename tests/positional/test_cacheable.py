@@ -27,7 +27,7 @@ CASES: tuple[tuple[PosEncodingConfig, int], ...] = (
     (NoPosEncodingConfig(), 1),
     (LearnedPosEncodingConfig(dim_head=DIM_HEAD, max_seq_len=8), 1),
     (RoPE1DConfig(dim_head=DIM_HEAD), 1),
-    (RoPE2DConfig(dim_head=DIM_HEAD), 2),
+    (RoPE2DConfig(dim_head=DIM_HEAD, r_min=1.0, r_max=64.0), 2),
     (RoPENDConfig(dim_head=DIM_HEAD, coords=2, r_min=0.1, r_max=10.0), 2),
 )
 

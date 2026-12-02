@@ -9,7 +9,9 @@ import pytest
 import stackformers
 import stackformers as sf
 import stackformers.attention as attention
+import stackformers.attention2d as attention2d
 import stackformers.decoder_cache as decoder_cache
+import stackformers.encoder2d as encoder2d
 import stackformers.feedforward as feedforward
 import stackformers.norm as norm
 import stackformers.positional as positional
@@ -167,7 +169,9 @@ def test_declared_root_export_resolves(name: str) -> None:
     assert hasattr(sf, name)
 
 
-@pytest.mark.parametrize("module", [attention, feedforward, norm, positional, presets, result])
+@pytest.mark.parametrize(
+    "module", [attention, attention2d, encoder2d, feedforward, norm, positional, presets, result]
+)
 def test_subpackage_exports_available_at_root(module: ModuleType) -> None:
     """Subpackage public APIs retain object identity through the package facade."""
     for name in module.__all__:

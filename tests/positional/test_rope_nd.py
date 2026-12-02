@@ -76,7 +76,7 @@ def test_ladder_spans_nyquist_to_domain(config: RoPENDConfig) -> None:
     slowest_half_period = math.pi / float(inv_freq.min())
     assert fastest_half_period == pytest.approx(R_MIN, rel=1e-4)  # Nyquist on the finest gap
     assert slowest_half_period == pytest.approx(2 * R_MAX, rel=1e-4)  # the whole signed range
-    assert inv_freq.shape == (config.bands_per_axis,)
+    assert inv_freq.shape == (config.coords, config.bands_per_axis)
 
 
 def test_slowest_band_never_wraps(config: RoPENDConfig) -> None:

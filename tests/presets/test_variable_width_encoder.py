@@ -374,7 +374,7 @@ def test_explicit_layer_config_selects_every_component() -> None:
         attn=SelfAttentionConfig(dim=D_IN, heads=3, dim_head=64, window_size=2, qk_norm=True),
         ff=GEGLUConfig(dim=D_IN, mult=1.0),
         norm=LayerNormConfig(dim=D_IN),
-        pos_encoding=RoPE2DConfig(dim_head=64),
+        pos_encoding=RoPE2DConfig(dim_head=64, r_min=1.0, r_max=64.0),
         attn_bias=DistanceBiasConfig(heads=3, r_max=4.0),
     )
     encoder = VariableWidthTransformerEncoder(

@@ -38,7 +38,13 @@ class ImagePatchEncoder(nn.Module):
         super().__init__()
         self.patch_projection = nn.Conv2d(3, DIM, kernel_size=PATCH_SIZE, stride=PATCH_SIZE)
         config = plain_encoder_config(dim=DIM, heads=1, num_layers=2, ff_mult=3.0)
-        config = config.model_copy(update={"pos_encoding": RoPE2DConfig(dim_head=DIM)})
+        extent = float(IMAGE_SIZE // PATCH_SIZE - 1)
+        position_config = RoPE2DConfig(
+            dim_head=DIM,
+            r_min=(1.0, 1.0),
+            r_max=(extent, extent),
+        )
+        config = config.model_copy(update={"pos_encoding": position_config})
         self.encoder = TransformerEncoder(config)
         self.classifier = nn.Linear(DIM, NUM_CLASSES)
 

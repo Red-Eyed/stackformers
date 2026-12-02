@@ -40,6 +40,18 @@ from stackformers.attention import (
     build_self_attn,
 )
 from stackformers.attention.masking import CrossAttentionMask, SelfAttentionMask
+from stackformers.attention2d import (
+    CentroidQueryPositions,
+    CrossAttnPooling2d,
+    NormalizedWindowCoordinates,
+    PackedTensor2d,
+    PaddedTensor2d,
+    PhysicalCoordinates,
+    QueryPositions,
+    SelfAttn2d,
+    WindowCoordinates,
+    WindowSelfAttention2d,
+)
 from stackformers.config import DecoderConfig, EncoderConfig, LayerConfig
 from stackformers.cross_attender import (
     CrossAttenderLayer,
@@ -67,6 +79,7 @@ from stackformers.decoder_cache import (
     DecoderCrossAttentionCacheBuilder,
 )
 from stackformers.encoder import Encoder
+from stackformers.encoder2d import Encoder2d, SpatialTransform2d, TransformerLayer2d
 from stackformers.feedforward import (
     GEGLU,
     GELUFFN,
@@ -176,6 +189,19 @@ from stackformers.sequence import (
 )
 
 __all__ = [
+    "Encoder2d",
+    "TransformerLayer2d",
+    "SpatialTransform2d",
+    "SelfAttn2d",
+    "CentroidQueryPositions",
+    "NormalizedWindowCoordinates",
+    "PhysicalCoordinates",
+    "QueryPositions",
+    "WindowCoordinates",
+    "PackedTensor2d",
+    "PaddedTensor2d",
+    "CrossAttnPooling2d",
+    "WindowSelfAttention2d",
     "AlignmentConfig",
     "AllValid",
     "materialize_padding_mask",

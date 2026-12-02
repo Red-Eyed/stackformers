@@ -79,7 +79,9 @@ def _encoder_export_case(variant: EncoderExportVariant) -> EncoderExportCase:
         )
         config = config.model_copy(update={"pos_encoding": pos_encoding})
     elif variant == "rope2d":
-        config = config.model_copy(update={"pos_encoding": RoPE2DConfig(dim_head=dim)})
+        config = config.model_copy(
+            update={"pos_encoding": RoPE2DConfig(dim_head=dim, r_min=1.0, r_max=64.0)}
+        )
         example = _positioned_input(2, 6, dim, coords=2)
         resized = _positioned_input(1, 3, dim, coords=2)
     elif variant == "rope_nd":

@@ -125,6 +125,8 @@ See [compatibility evidence](docs/compatibility.md) and
 - [Examples and expected behavior](examples/README.md)
 - [Research reproducibility and citation](docs/research.md)
 - [API, layouts, configuration, and migration](docs/api-guide.md)
+- [Spatial window attention and pooling](stackformers/attention2d/README.md)
+- [Composable 2D transformer encoders](stackformers/encoder2d/README.md)
 - [Deployment and inference](docs/inference.md)
 - [Release history](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)

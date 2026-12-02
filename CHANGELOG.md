@@ -6,6 +6,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc1]
+
+### Backwards Incompatible Changes
+
+- Replace base-based `RoPE2DConfig` with calibrated physical `r_min`/`r_max`
+  bounds. Supply positive finite bounds explicitly; obsolete `base` arguments
+  are rejected. RoPE2D and RoPEND now share one continuous-coordinate implementation.
+- Store rotary frequencies as `[coords, bands]`, including when scalar bounds
+  broadcast across axes. The frequency buffer remains nonpersistent.
+
+### New Features
+
+- Add `TransformerLayer2d` pre-norm residual blocks and `Encoder2d` for composable
+  spatial stages. Reuse injected feed-forward and normalization modules, preserve
+  padded/packed spatial records, and place pooling between residual blocks.
+
+- Support independent `r_min` and `r_max` tuples per coordinate axis in RoPEND
+  and RoPE2D. Scalar bounds explicitly share a scale across axes. Supplied
+  physical coordinates may be nonuniform and are never reconstructed from indices.
+- Add `WindowSelfAttention2d` and `CrossAttnPooling2d` for channels-last spatial
+  windows, with automatic boundary padding, boolean validity masks, and learned
+  rectangular output tiles that preserve channel width.
+- Add `PackedTensor2d` and `PaddedTensor2d` for variable-sized spatial feature grids. Both window layers
+  preserve packed layouts without allocating a shared padded spatial canvas.
+  Padded records carry validity; packed records store only valid tokens with
+  integer grid indices distinct from nonuniform absolute coordinates. Cross-pooling
+  preserves its query anchors as output coordinates.
+- Adapt 2D windows to the existing fused 1D self-/cross-attention modules,
+  preserving padded/packed backend dispatch and unsupported-GPU fallbacks.
+  Cross-pooling uses learned query features with geometry-derived RoPEND anchors.
+- Accept injected positional-encoding modules in 2D layers. Omitted encodings use
+  window-calibrated RoPEND with per-window coordinate normalization, preserving
+  physical output coordinates across composed stages.
+- Make 2D attention, coordinate preparation, and pooling query placement independently
+  injectable through protocols. Bind source/query coordinate frames with closures
+  and preserve versioned built-in geometry signatures in checkpoints.
+
+
 ## [5.1.1]
 
 ### Improvements

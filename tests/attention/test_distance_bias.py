@@ -91,7 +91,7 @@ def test_equal_distances_get_equal_bias(bias: RelativeDistanceBias, device: torc
 
 def test_rope2d_is_not_rotation_invariant(positions: torch.Tensor, device: torch.device) -> None:
     """Guard on the reason this module exists: axial RoPE privileges the x and y axes."""
-    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, base=100)).to(device)
+    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, r_min=1.0, r_max=64.0)).to(device)
     q = k = torch.randn(B, H, N, DH, device=device)
     turned = rotated(positions, math.pi / 6)
     qa, ka = rope.forward_padded(q, k, positions, positions)

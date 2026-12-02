@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
 from stackformers._result import unwrap_or_raise
 from stackformers.result import Err, Ok, Result
+
+PositiveScale = Annotated[float, Field(gt=0.0, allow_inf_nan=False)]
+AxisScale = PositiveScale | tuple[PositiveScale, ...]
 
 
 class YaRNConfig(BaseModel):
@@ -54,55 +57,43 @@ class RoPE1DConfig(BaseModel):
     yarn: YaRNConfig | None = None
 
 
-class RoPE2DConfig(BaseModel):
-    kind: Literal["rope2d"] = "rope2d"
-    dim_head: int = Field(gt=0)
-    base: int = Field(default=10_000, gt=0)
-
-
-class RoPENDConfig(BaseModel):
+class _CoordinateRoPEConfig(BaseModel, extra="forbid"):
     """Rotary encoding over c continuous spatial dimensions.
 
     Takes no ``base``. RoPE's ``base`` ladder pins its fastest band at a wavelength of 2π
     *coordinate units* regardless of the base, so it only lands correctly when tokens sit one
-    unit apart — true for text and patch grids, meaningless for continuous coordinates. The
-    band range is set by the data instead: r_min fixes the fast end, r_max the slow end, and
-    each is a half turn over the scale it names (ω = π / scale). Nothing else is free. The
-    ladder's shape then depends only on the ratio r_max / r_min, so the units the coordinates
-    happen to be expressed in stop mattering.
+    unit apart — true for text and patch grids, meaningless for continuous coordinates.
+    The band range is set by the data: r_min fixes the fast end and r_max the slow
+    end. Scalars share a range across axes; tuples calibrate each axis independently,
+    in the same order as abs_positions. Bounds describe physical separations, not
+    tensor indices, and coordinate spacing may be nonuniform.
     """
 
-    kind: Literal["rope_nd"] = "rope_nd"
     dim_head: int = Field(gt=0)
     coords: int = Field(
         default=2, gt=0, description="Number of spatial dimensions (c) in abs_positions."
     )
-    r_min: float = Field(
-        gt=0.0,
+    r_min: AxisScale = Field(
         description=(
-            "Finest separation between two nodes that the model must tell apart. Gets a half"
-            " turn on the fastest band, so the shortest wavelength is 2*r_min — the Nyquist"
-            " limit, below which distinct offsets alias onto the same rotation. Measure it as a"
-            " low percentile of the nearest-neighbour distance, not the minimum, which is noise."
+            "Finest physical separation to resolve. A positive finite scalar is shared"
+            " across axes; a tuple supplies one scale per coordinate axis. The fastest"
+            " band has a half-period of r_min on its axis."
         ),
     )
-    r_max: float = Field(
-        gt=0.0,
+    r_max: AxisScale = Field(
         description=(
-            "Diameter of the domain — the largest offset that must stay distinguishable."
-            " Attention sees signed offsets spanning [-r_max, +r_max], so the slowest band is"
-            " given a half turn over that full width of 2*r_max: it never wraps, which leaves it"
-            " monotone in the offset. Measure it as a high percentile of the pairwise distance"
-            " distribution, not the maximum, which is an outlier."
+            "Largest physical offset to distinguish. A positive finite scalar is shared"
+            " across axes; a tuple supplies one scale per coordinate axis. Each axis"
+            " must have r_max > r_min. The slowest band has a half-period of 2*r_max."
         ),
     )
 
     @model_validator(mode="after")
-    def _check(self) -> RoPENDConfig:
+    def _check(self) -> Self:
         """Preserve Pydantic validation behavior at the public configuration boundary."""
         return unwrap_or_raise(self._geometry_result())
 
-    def _geometry_result(self) -> Result[RoPENDConfig, ValueError]:
+    def _geometry_result(self) -> Result[Self, ValueError]:
         """Return invalid rotary geometry as data without invoking Pydantic."""
         pairs = 2 * self.coords
         if self.dim_head % pairs != 0:
@@ -123,13 +114,49 @@ class RoPENDConfig(BaseModel):
                     " every offset an integer number of periods apart becomes indistinguishable."
                 )
             )
-        if self.r_max <= self.r_min:
-            return Err(ValueError(f"r_max ({self.r_max}) must exceed r_min ({self.r_min})."))
+        return self._ranges_result()
+
+    def _ranges_result(self) -> Result[Self, ValueError]:
+        """Validate tuple lengths and interval ordering before building frequency buffers."""
+        for name, value in (("r_min", self.r_min), ("r_max", self.r_max)):
+            if isinstance(value, tuple) and len(value) != self.coords:
+                return Err(
+                    ValueError(
+                        f"{name} must contain one value per coordinate axis "
+                        f"({self.coords}), got {len(value)}."
+                    )
+                )
+        for axis, (minimum, maximum) in enumerate(self.axis_ranges):
+            if maximum <= minimum:
+                return Err(
+                    ValueError(f"r_max[{axis}] ({maximum}) must exceed r_min[{axis}] ({minimum}).")
+                )
         return Ok(self)
 
     @property
+    def axis_ranges(self) -> tuple[tuple[float, float], ...]:
+        """Resolve shared scalars to ordered physical ranges without changing stored config."""
+        minima = self.r_min if isinstance(self.r_min, tuple) else (self.r_min,) * self.coords
+        maxima = self.r_max if isinstance(self.r_max, tuple) else (self.r_max,) * self.coords
+        return tuple(zip(minima, maxima, strict=True))
+
+    @property
     def bands_per_axis(self) -> int:
+        """Return the number of rotary channel pairs assigned to each coordinate axis."""
         return self.dim_head // (2 * self.coords)
+
+
+class RoPENDConfig(_CoordinateRoPEConfig):
+    """Calibrate each continuous coordinate axis independently or share scalar scales."""
+
+    kind: Literal["rope_nd"] = "rope_nd"
+
+
+class RoPE2DConfig(_CoordinateRoPEConfig):
+    """Two-coordinate specialization with the same calibrated physical ranges as ND."""
+
+    kind: Literal["rope2d"] = "rope2d"
+    coords: int = Field(default=2, ge=2, le=2)
 
 
 class NoPosEncodingConfig(BaseModel):

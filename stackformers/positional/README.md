@@ -1,30 +1,70 @@
-# positional
+# Positional encodings
 
-Positional encodings applied to Q and K tensors inside attention — not to the residual stream.
+Positional encodings rotate projected query and key vectors inside attention.
+They consume supplied physical coordinates; they do not reconstruct coordinates
+from token order or integer grid indices. Query and key coordinates must use a
+shared frame and units, including in cross-attention.
 
-`RotaryEmbedding1D` is the standard choice. It supports YaRN context extension via `RoPE1DConfig(yarn=YaRNConfig(...))`. `RotaryEmbedding2D` takes two coordinates per token (a grid's row/col, or a point's x/y — the two axes are treated symmetrically, so the order is yours to pick as long as it is consistent) and splits the head dimension between them. `NoPosEncoding` is a null object for cross-attention paths that need no positional information.
+## Calibrated continuous coordinates
 
-## `base` is for grids. `RotaryEmbeddingND` is for continuous coordinates.
+`RotaryEmbeddingND` supports arbitrary coordinate counts and nonuniform spacing.
+`RotaryEmbedding2D` is its two-coordinate specialization and uses exactly the same
+frequency and rotation implementation. Both use calibrated `r_min` and `r_max`
+bounds; the old base-based 2D path has been removed.
 
-RoPE's shortest wavelength is fixed at 2π coordinate units, and `base` only stretches the long end of the band range. So `base` lands the ladder correctly only when tokens sit *one unit apart* — true for text, true for a patch grid, meaningless for scattered continuous coordinates. Positions normalised to `[0, 1]` leave every band longer than the whole domain, so the encoding barely rotates and carries almost no signal; and `base=10000` on a 14×14 patch grid leaves 14 of 16 bands frozen.
+```python
+from stackformers import RoPE2DConfig, RoPENDConfig
 
-`RotaryEmbeddingND` (`RoPENDConfig`) drops `base` entirely and builds the ladder from the two numbers that actually mean something, in any number of dimensions. Both ends are the same rule — **a half turn over the scale in question, `ω = π / scale`**:
+nd = RoPENDConfig(
+    dim_head=24,
+    coords=2,
+    r_min=(0.5, 2.0),
+    r_max=(32.0, 2048.0),
+)
+spatial = RoPE2DConfig(
+    dim_head=24,
+    r_min=(0.5, 2.0),
+    r_max=(32.0, 2048.0),
+)
+```
 
-- `r_min` — the finest separation the model must resolve. Turned through π on the fastest band, so the shortest wavelength is `2·r_min`: the Nyquist limit, past which distinct offsets alias onto the same rotation. Measure it as a low percentile of the nearest-neighbour distance.
-- `r_max` — the domain diameter. Attention sees *signed* offsets, spanning `[−r_max, +r_max]` — a width of `2·r_max`, not `r_max` — so the slowest band is given a half turn over that full width. It cannot wrap, which leaves it monotone in the offset: a coarse ramp the model reads as displacement. Measure it as a high percentile of the pairwise distance distribution.
+These are illustrative scales, not defaults. Tuple entries follow the coordinate
+axis order in `abs_positions`. Each positive finite minimum describes the finest
+physical separation to resolve on its axis. The corresponding maximum describes
+the largest physical offset to distinguish, and must exceed that minimum.
+Scalars explicitly share a scale across axes; either bound can be scalar or a
+tuple. Tuple lengths must match the coordinate count. No bounds are estimated
+from a window or changed during forward execution.
 
-There is no third knob, and no constant to tune: two measured distances fix the ladder. The resulting band range depends only on the *dynamic range* `r_max / r_min`, so metres, pixels and millimetres all give the identical encoding — the property `base` never had. `RoPE1DConfig` and `RoPE2DConfig` keep `base` and are unchanged; use them for text and grids.
+Every axis gets a geometric frequency ladder from `pi/r_min` to
+`pi/(2*r_max)`. `dim_head` must be divisible by `2*coords` and provide at least two
+bands per axis (`dim_head >= 4*coords`). The buffer has shape `[coords,bands]` for
+both scalar and tuple configuration. Scalar shorthand broadcasts at construction;
+there is no separate legacy frequency path.
 
-`dim_head` must be at least `4 · coords`, so that every axis gets at least two bands. At one band per axis the ladder has nowhere to descend: it collapses onto the fast end, `r_max` is never reached, and the encoding silently becomes periodic with period `2·r_min` across the whole domain. `RoPENDConfig` rejects that at construction.
+No position centering or normalization happens inside the module. Using a common
+origin near the data reduces floating point phase error. Rotations encode signed
+relative offsets in each axis; they are translation invariant in exact arithmetic
+and intentionally retain direction rather than enforcing rotation invariance.
+Axis-specific scales permit different physical ranges and coordinate units.
 
-**Centre your coordinates.** Not for invariance — RoPE is translation-invariant exactly, since the query and key rotations cancel into `ω·(pᵢ − pⱼ)`. It is for float32: the angle is `ω·p`, and coordinates far from the origin push it into the hundreds of radians and spend the mantissa before the cosine is taken. A 1e5 offset costs three orders of magnitude of accuracy. This cannot be done inside the module — cross-attention must subtract the *same* constant from query and key positions, and the module sees them separately — so subtract the centroid at the input boundary.
+`RotaryEmbedding1D` retains its existing text-oriented base/YaRN configuration.
+`NoPosEncoding` remains the null object for components that do not use positions.
 
-**RoPE encodes direction, not just distance.** It is not rotation invariant, by design: it gives the model the relative *offset*, which is strictly more information than the distance. Where the global frame is arbitrary, train with rotation augmentation. Buying exact rotation invariance in the architecture costs either an O(n²) attention bias (see `attention/RelativeDistanceBias`, which OOMs past a few thousand nodes) or a canonicalisation of the input frame, which is inherently discontinuous — a near-isotropic point set flips frames under a 1% perturbation.
+## Cross-attention coordinates
 
-The `PosEncoding` protocol exposes two methods — `forward_padded` and `forward_packed` — so callers (which already know their layout) pick the right path directly without internal dispatch. All implementations share the same computation via layout-agnostic helpers, since positional encoding is a per-token operation that does not depend on sequence boundaries.
+Cross-attention rotates each query at its query coordinate and each key at its
+source coordinate. Learned query feature vectors do not provide those physical
+coordinates automatically. Query anchors must be defined before computing
+attention; attention-weighted output positions cannot define the same scores
+without a circular dependency.
 
-## Adding a new encoding
+The `PosEncoding` protocol exposes `forward_padded` and `forward_packed`. Layout
+adapters delegate to the same rotary computation and existing attention backends.
 
-1. Add a config class with a `kind: Literal[...]` discriminator to `config.py` and include it in the `PosEncodingConfig` union.
-2. Implement the class satisfying `PosEncoding` (and optionally `PackedPosEncoding`) structurally.
-3. Add a `case` branch in `factory.py::build_pos_encoding`.
+## Extending
+
+Add new mathematical encodings as separate protocol implementations and register
+their discriminated configurations in the positional factory. Shared coordinate
+calibration belongs in the common configuration base; 2D remains a specialization
+of the ND implementation.
