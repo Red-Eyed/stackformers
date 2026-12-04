@@ -36,16 +36,15 @@ def test_roundtrip(grids: list[Float[Tensor, "height width d"]]) -> None:
     restored = windows.merge(windows.tokens)
     torch.testing.assert_close(restored.x, packed.x)
     assert windows.tokens.cu_seqlens.shape[0] == 23
-    assert windows.tokens.x.shape[0] == packed.x.shape[0]
+    assert windows.tokens.x.shape[0] == 22 * 6
     assert windows.tokens.max_seqlen == 6
 
 
-def test_source_slot_holes(grids: list[Float[Tensor, "height width d"]]) -> None:
-    """Right-edge windows and excluded slots retain their original query-region membership."""
+def test_alignment_zeros(grids: list[Float[Tensor, "height width d"]]) -> None:
+    """Alignment slots participate as zeros, without a validity mask or token sorting."""
     grid = grids[0][:2, :2]
-    valid = torch.ones(2, 2, device=grid.device, dtype=torch.bool)
-    valid[0, 1] = False
-    packed = PackedTensor2d.from_list([grid], masks=[valid])
+    packed = PackedTensor2d.from_list([grid])
     windows = partition_packed_windows(packed, (2, 3), (1, 2), crop=False)
-    assert windows.source_slots.tolist() == [0, 3, 4]
-    assert windows.tokens.cu_seqlens.tolist() == [0, 3]
+    assert windows.tokens.cu_seqlens.tolist() == [0, 6]
+    expected = torch.nn.functional.pad(grid, (0, 0, 0, 1)).reshape(6, 8)
+    torch.testing.assert_close(windows.tokens.x, expected)

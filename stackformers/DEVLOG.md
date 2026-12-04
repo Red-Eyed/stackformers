@@ -835,3 +835,96 @@ behavior, zero-width rejection, and disabled defaults remain unchanged. This is 
 Validation: repository formatting, lint, and type checks pass; 264 focused alignment,
 attention/feed-forward config, factory, and projection-packing tests pass. Runtime version
 reports 5.1.1.
+
+
+## Rectangular 2D preparation without validity masks
+
+### Observation and decision
+
+The 2D adapters already delegate attention to the existing 1D implementations.
+Their optional source-mask handling, automatic coordinate normalization, and
+sorting added preparation work beyond the requested rectangular image workflow.
+
+Remove spatial source masks and align right/bottom edges with ordinary zero
+padding. Synthetic values and positions participate in attention. Packed windows
+are prepared by direct scatter, with arithmetic sequence boundaries and a bound
+gather for self-attention or scatter for pooling. No attention backend code changes.
+Packed execution continues to use the existing variable-length backend when
+eligible; the dense compatibility path uses its existing AllValid contract.
+
+Use AbsolutePositions as the default pass-through policy, replacing the misleading
+PhysicalCoordinates name. Keep normalization opt-in and implement it through shared
+views of complete windows, without masks or neighbor search. Centroids use indexed
+reductions shared across layouts instead of token-by-query expansion. Remove
+spatial masking from tokenwise encoder adapters as well. Dense construction pads
+grids directly, and packed to_list returns rectangular views without a batch canvas.
+
+### Compatibility and measurements
+
+The 2D masks argument and dense mask field are removed. Added alignment slots now
+participate in both attention and centroid geometry. Normalization and centroid
+checkpoint revisions advance for the new complete-window contract. Ragged packed
+samples align independently, while dense processing operates on its entire common
+canvas; later dense layers can consume nonzero out-of-extent canvas outputs.
+
+On one CPU thread, for 32,768 float32 tokens with dimension 64, 8x8 windows, and
+4x4 output queries, median partition preparation changed from 1.337 to 1.117 ms
+and centroid preparation from 3.437 to 0.165 ms versus commit 001dcc0. The benchmark
+uses aligned inputs so both versions process the same source token count. Profiling
+shows no sort, searchsorted, bitwise, or masked_fill operations in the new partition
+and centroid preparation. Identity tokenwise application shares feature storage.
+These are synthetic preparation measurements, not CUDA or end-to-end throughput
+claims. Real varlen kernel latency and recognition quality remain unmeasured.
+
+### Verification
+
+Formatting, Ruff lint, and Pyrefly pass across the repository. The focused
+attention2d and encoder2d suites pass 168 tests with 6 expected failures, including
+independent numerical references, gradients, successful shared-varlen dispatch
+through a CPU test kernel, fallback dispatch, and dynamic ONNX export. No real
+CUDA kernel execution was available locally.
+
+The full suite reports 3,662 passed, 21 skipped, 258 expected failures, and four
+optional ONNX opset-15 rotary-export failures. All four failures reproduce from
+an isolated archive of commit 001dcc0 using the same environment; their requested
+opset assertion fails after exporter conversion. Attention backend and positional
+implementation files are unchanged. Logs are in the ignored work_dir directory:
+check_2d_simplification.log, focused_2d_simplification.log, and baseline_2d_check.log.
+
+
+## Packed-only spatial correction
+
+Remove the separate dense spatial API and all intermediate dense sequence records
+from spatial execution. Position normalization and query centroids operate directly
+on tensor views of complete packed windows. The example, protocols, and tests now
+use packed inputs exclusively. The existing attention backend remains unchanged
+and owns all hardware compatibility fallback. Position terminology is consistently
+absolute positions or coordinates in the spatial code and documentation.
+
+A raw dense feature output adapter remains available for consumers; it does not
+introduce another execution representation. The prior dense dynamic ONNX path is
+removed. Packed dynamic ONNX export remains unverified. Graph-capture checks use
+the eager compiler backend, in addition to numerical and gradient checks.
+
+Mac CPU measurement correction: repeated end-to-end runs did not establish the
+previously observed 14-15 percent packed encoder improvement. In the repeat at
+four threads, the previous implementation measured 35.33 ms and the simplified
+implementation 34.92 ms for two 96-channel blocks plus pooling on a 64x256 grid.
+That is approximately unchanged. Packed pooling measured 7.21 to 6.44 ms in that
+repeat. One-thread packed self-attention regressed approximately six percent in
+the first run. Synthetic preparation improvements therefore do not justify an
+end-to-end performance claim. Metal was not accessible in this process.
+
+Packed-only verification: 312 spatial and public-API tests pass, including graph
+capture, numerical references, gradients, successful varlen routing through the
+CPU test kernel, and fallback behavior. Repository formatting, lint, and types
+pass; the packed spatial example executes successfully. No padded sequence record
+or old position terminology remains in the spatial implementation or documentation.
+
+The final packed-only Mac repeat (64x256, batch one, float32, dimension 96,
+8x8 source windows, four CPU threads) measured self-attention at 9.63 ms, pooling
+at 6.33 ms, and two blocks plus pooling at 34.43 ms. Compared with the repeated
+baseline of 10.05, 7.21, and 35.33 ms respectively, encoder latency is approximately
+unchanged within a few percent; pooling is about twelve percent lower. Raw results
+are in work_dir/mac_2d_packed_only.json. Matched aligned inputs and seeded weights
+agree numerically; border-padding semantics differ for unaligned inputs.

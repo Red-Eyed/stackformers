@@ -41,12 +41,11 @@ from stackformers.attention import (
 )
 from stackformers.attention.masking import CrossAttentionMask, SelfAttentionMask
 from stackformers.attention2d import (
+    AbsolutePositions,
     CentroidQueryPositions,
     CrossAttnPooling2d,
     NormalizedWindowCoordinates,
     PackedTensor2d,
-    PaddedTensor2d,
-    PhysicalCoordinates,
     QueryPositions,
     SelfAttn2d,
     WindowCoordinates,
@@ -203,11 +202,10 @@ __all__ = [
     "SelfAttn2d",
     "CentroidQueryPositions",
     "NormalizedWindowCoordinates",
-    "PhysicalCoordinates",
+    "AbsolutePositions",
     "QueryPositions",
     "WindowCoordinates",
     "PackedTensor2d",
-    "PaddedTensor2d",
     "CrossAttnPooling2d",
     "WindowSelfAttention2d",
     "AlignmentConfig",

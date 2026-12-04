@@ -15,7 +15,6 @@ from stackformers import (
     NormalizedWindowCoordinates,
     PackedSelfAttentionConfig,
     PackedTensor2d,
-    PaddedTensor2d,
     RoPENDConfig,
     SandwichNormTransformerLayer,
     WindowEncoderStage2d,
@@ -23,14 +22,12 @@ from stackformers import (
     build_pos_encoding,
     build_self_attn,
 )
-from stackformers.attention2d.sequence import materialize_spatial_mask
 from stackformers.encoder2d import window_stage
-from tests.conftest import atol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from jaxtyping import Float, Int
+    from jaxtyping import Float
     from torch import Tensor
 
     from stackformers.attention2d.packed_windows import PackedWindows
@@ -61,26 +58,19 @@ def stage(device_dtype: tuple[torch.device, torch.dtype]) -> WindowEncoderStage2
     return result.to(device=device, dtype=dtype)
 
 
-def test_layout_parity(stage: WindowEncoderStage2d, source: PaddedTensor2d) -> None:
-    """Sandwich stages agree across layouts and retain their original physical metadata."""
-    padded = stage(source)
-    packed_input = source.to_packed()
-    packed = stage(packed_input)
-    tol = atol(source.x.dtype)
-    torch.testing.assert_close(padded.x, packed.to_padded().x, atol=tol, rtol=tol)
-    assert padded.abs_positions is source.abs_positions
-    assert padded.mask is source.mask
-    assert packed.abs_positions is packed_input.abs_positions
-    assert packed.grid_indices is packed_input.grid_indices
-    invalid = ~materialize_spatial_mask(source)
-    assert torch.equal(padded.x[invalid], torch.zeros_like(padded.x[invalid]))
+def test_metadata(stage: WindowEncoderStage2d, source: PackedTensor2d) -> None:
+    """A prepared stage restores original token shape and metadata identity."""
+    result = stage(source)
+    assert result.x.shape == source.x.shape
+    assert result.abs_positions is source.abs_positions
+    assert result.grid_indices is source.grid_indices
     assert isinstance(stage, Encoder2dLike)
 
 
 def test_one_preparation_per_call(
-    stage: WindowEncoderStage2d, source: PaddedTensor2d, monkeypatch: pytest.MonkeyPatch
+    stage: WindowEncoderStage2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two blocks share one partition/frame, while subsequent calls prepare fresh input validity."""
+    """Two blocks share one partition/frame, while subsequent calls prepare fresh input shapes."""
     partition = window_stage.partition_packed_windows
     prepare = stage.coordinates.packed
     partitions: list[int] = []
@@ -98,27 +88,29 @@ def test_one_preparation_per_call(
         return partition(input, window, output_window, crop=crop)
 
     def counted_frame(
-        context: PackedTensor, slots: Int[Tensor, "nt"]
+        context: PackedTensor,
     ) -> tuple[PackedTensor, Callable[[PackedTensor], PackedTensor]]:
-        """Count source-coordinate preparation, including for changed validity."""
+        """Count source-coordinate preparation, including for changed shapes."""
         frames.append(1)
-        return prepare(context, slots)
+        return prepare(context)
 
     monkeypatch.setattr(window_stage, "partition_packed_windows", counted_partition)
     monkeypatch.setattr(stage.coordinates, "packed", counted_frame)
-    first = stage(source.to_packed())
+    first = stage(source)
     assert len(partitions) == len(frames) == 1
-    valid = materialize_spatial_mask(source).clone()
-    valid[:, 0] = False
-    changed = source._replace(mask=valid).to_packed()
+    changed = PackedTensor2d.from_list(
+        [grid[:3] for grid in source.to_list()],
+        abs_positions=[
+            positions[:3] for positions in source._replace(x=source.abs_positions).to_list()
+        ],
+    )
     second = stage(changed)
     assert len(partitions) == len(frames) == 2
     assert second.x.shape[0] < first.x.shape[0]
     assert second.grid_indices is changed.grid_indices
 
 
-@pytest.mark.parametrize("packed", [False, True])
-def test_rejects_encoder_shape_change(source: PaddedTensor2d, packed: bool) -> None:
+def test_rejects_encoder_shape_change(source: PackedTensor2d) -> None:
     """An incompatible sequence encoder cannot silently broadcast into the spatial inverse."""
 
     def wrong_width(input: SequenceInput) -> Float[Tensor, "*tokens one"]:
@@ -126,6 +118,6 @@ def test_rejects_encoder_shape_change(source: PaddedTensor2d, packed: bool) -> N
         return input.x[..., :1]
 
     stage = WindowEncoderStage2d(wrong_width, (2, 3), NormalizedWindowCoordinates((2, 3)))
-    input = source.to_packed() if packed else source
+    input = source
     with pytest.raises(ValueError, match="preserve token count and channel width"):
         stage(input)

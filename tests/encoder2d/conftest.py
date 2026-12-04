@@ -11,7 +11,7 @@ from torch import Tensor, nn
 from stackformers import (
     CrossAttnPooling2d,
     Encoder2d,
-    PaddedTensor2d,
+    PackedTensor2d,
     SwiGLU,
     SwiGLUConfig,
     TransformerLayer2d,
@@ -35,14 +35,12 @@ def block(device_dtype: tuple[torch.device, torch.dtype]) -> TransformerLayer2d:
 
 
 @pytest.fixture
-def source(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor2d:
-    """Include an interior hole, NaN padding, and nonuniform physical coordinates."""
+def source(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor2d:
+    """Use rectangular grids with nonuniform absolute positions."""
     device, dtype = device_dtype
     grids: list[Float[Tensor, "height width d"]] = [
-        torch.randn(h, w, 8, device=device, dtype=dtype) for h, w in ((5, 7), (3, 4))
+        torch.randn(h, w, 8, device=device, dtype=dtype) for h, w in ((5, 7), (5, 7))
     ]
-    masks = [torch.ones(grid.shape[:2], device=device, dtype=torch.bool) for grid in grids]
-    masks[0][0, 0] = False
     positions: list[Float[Tensor, "height width 2"]] = []
     for grid in grids:
         y, x = torch.meshgrid(
@@ -51,9 +49,7 @@ def source(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor2d:
             indexing="ij",
         )
         positions.append(torch.stack((y.square(), x.square() * 2), dim=-1).float())
-    return PaddedTensor2d.from_list(
-        grids, masks=masks, abs_positions=positions, padding_value=float("nan")
-    )
+    return PackedTensor2d.from_list(grids, abs_positions=positions)
 
 
 @pytest.fixture

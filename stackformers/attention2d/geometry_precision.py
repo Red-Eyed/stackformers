@@ -1,4 +1,4 @@
-"""Choose accumulation precision for physical coordinate arithmetic."""
+"""Choose accumulation precision for absolute coordinate arithmetic."""
 
 from __future__ import annotations
 

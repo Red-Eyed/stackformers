@@ -15,7 +15,7 @@ from stackformers import (
     NormalizedWindowCoordinates,
     PackedCrossAttentionConfig,
     PackedSelfAttentionConfig,
-    PaddedTensor2d,
+    PackedTensor2d,
     RoPENDConfig,
     SandwichNormTransformerLayer,
     WindowEncoderStage2d,
@@ -31,10 +31,10 @@ if TYPE_CHECKING:
 
 
 class SpatialEncoderResult(NamedTuple):
-    """Storage shapes produced by the same model on padded and packed spatial inputs."""
+    """Packed feature storage and rectangular output shapes."""
 
-    padded_shape: tuple[int, ...]
     packed_shape: tuple[int, ...]
+    spatial_shapes: list[list[int]]
 
 
 def build_stage(dim: int, heads: int, depth: int, window: tuple[int, int]) -> WindowEncoderStage2d:
@@ -87,7 +87,7 @@ def build_encoder() -> Encoder2d:
 
 
 def run_example() -> SpatialEncoderResult:
-    """Process nonuniform physical coordinates without resizing ragged feature grids."""
+    """Process nonuniform absolute coordinates without resizing ragged feature grids."""
     torch.manual_seed(0)
     grids: list[Float[Tensor, "height width d"]] = [torch.randn(8, width, 96) for width in (17, 23)]
     positions: list[Float[Tensor, "height width 2"]] = []
@@ -96,12 +96,11 @@ def run_example() -> SpatialEncoderResult:
             torch.arange(grid.shape[0]), torch.arange(grid.shape[1]), indexing="ij"
         )
         positions.append(torch.stack((y.float(), x.float().square() / 10), dim=-1))
-    source = PaddedTensor2d.from_list(grids, abs_positions=positions)
+    source = PackedTensor2d.from_list(grids, abs_positions=positions)
     model = build_encoder().eval()
     with torch.no_grad():
-        padded = model(source)
-        packed = model(source.to_packed())
-    return SpatialEncoderResult(tuple(padded.x.shape), tuple(packed.x.shape))
+        packed = model(source)
+    return SpatialEncoderResult(tuple(packed.x.shape), packed.spatial_shapes.tolist())
 
 
 if __name__ == "__main__":

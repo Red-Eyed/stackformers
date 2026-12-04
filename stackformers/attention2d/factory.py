@@ -11,7 +11,7 @@ from stackformers.attention import (
     build_self_attn,
 )
 from stackformers.attention2d.centroid_queries import CentroidQueryPositions
-from stackformers.attention2d.coordinates import NormalizedWindowCoordinates, PhysicalCoordinates
+from stackformers.attention2d.coordinates import AbsolutePositions
 from stackformers.positional import RoPENDConfig, RotaryEmbeddingND
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 def _default_rope(dim_head: int, window: tuple[int, int]) -> PosEncoding:
-    """Calibrate RoPEND for window coordinates measured in unit neighbour spacing."""
+    """Provide unit-grid RoPEND bounds; other absolute scales can inject an encoding."""
     return RotaryEmbeddingND(
         RoPENDConfig(
             dim_head=dim_head,
@@ -66,21 +66,14 @@ def build_window_cross_attention(
 
 
 def build_window_coordinates(
-    window: tuple[int, int],
     coordinates: WindowCoordinates | None,
-    attention: SelfAttn | CrossAttn | None,
-    rope: PosEncoding | None,
 ) -> WindowCoordinates:
-    """Honor coordinate injection; custom attention/encoding defaults to physical units."""
-    if coordinates is not None:
-        return coordinates
-    if attention is not None or rope is not None:
-        return PhysicalCoordinates()
-    return NormalizedWindowCoordinates(window)
+    """Borrow absolute positions unless the caller explicitly selects a transformation."""
+    return AbsolutePositions() if coordinates is None else coordinates
 
 
 def build_query_positions(
     window: tuple[int, int], output: tuple[int, int], positions: QueryPositions | None
 ) -> QueryPositions:
-    """Default to physical region centroids without constraining custom query geometry."""
+    """Default to absolute region centroids without constraining custom query geometry."""
     return CentroidQueryPositions(window, output) if positions is None else positions

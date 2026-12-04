@@ -20,12 +20,11 @@ class PackedWindows(NamedTuple):
     """Packed 1D windows retain original source slots and their bound spatial inverse."""
 
     tokens: PackedTensor
-    source_slots: Int[Tensor, "nt"]
     merge: Callable[[PackedTensor], PackedTensor2d]
 
 
 class _WindowGrid(NamedTuple):
-    """Window topology is independent of physical absolute coordinates."""
+    """Window topology is independent of absolute absolute coordinates."""
 
     shapes: Int[Tensor, "b 2"]
     offsets: Int[Tensor, "bp1"]
@@ -33,7 +32,7 @@ class _WindowGrid(NamedTuple):
 
 
 def _window_grid(input: PackedTensor2d, window: tuple[int, int]) -> _WindowGrid:
-    """Enumerate every spatial window, including windows whose source tokens are all absent."""
+    """Enumerate every spatial window, including partially filled right and bottom edge windows."""
     shape = input.spatial_shapes
     wh, ww = window
     grid = torch.div(
@@ -49,7 +48,7 @@ def _window_grid(input: PackedTensor2d, window: tuple[int, int]) -> _WindowGrid:
 def _source_indices(
     input: PackedTensor2d, window: tuple[int, int], grid: _WindowGrid
 ) -> tuple[Int[Tensor, "nt"], Int[Tensor, "nt"]]:
-    """Derive window IDs and source slots from integer topology, never physical coordinates."""
+    """Derive window IDs and source slots from integer topology, never absolute coordinates."""
     owners = torch.repeat_interleave(
         torch.arange(input.spatial_shapes.shape[0], device=input.x.device),
         input.cu_seqlens.diff(),
@@ -68,7 +67,7 @@ def _tile_merger(
     window: tuple[int, int],
     output_window: tuple[int, int],
 ) -> Callable[[PackedTensor], PackedTensor2d]:
-    """Bind output query order to spatial tiles and preserve absent window validity."""
+    """Bind output query order to spatial tiles and preserve rectangular grid extents."""
     oh, ow = output_window
     shapes = grid.shapes * grid.shapes.new_tensor([oh, ow])
     dense_offsets = lengths_to_cu_seqlens(shapes.prod(dim=1))
@@ -78,7 +77,7 @@ def _tile_merger(
     )
 
     def merge(output: PackedTensor) -> PackedTensor2d:
-        """Order valid output queries by grid, row, and column; empty windows emit no tokens."""
+        """Scatter complete output tiles into row-major rectangular grids."""
         window_ids = torch.repeat_interleave(
             torch.arange(grid.owners.shape[0], device=output.x.device),
             output.cu_seqlens.diff(),
@@ -91,18 +90,20 @@ def _tile_merger(
         tiles = window_ids - grid.offsets[owners]
         rows = (tiles // grid.shapes[owners, 1]) * oh + query_slots // ow
         cols = (tiles % grid.shapes[owners, 1]) * ow + query_slots % ow
-        order = (dense_offsets[owners] + rows * shapes[owners, 1] + cols).argsort()
-        counts = torch.zeros(
-            shapes.shape[0], dtype=torch.int64, device=output.x.device
-        ).scatter_add(0, owners, torch.ones_like(owners))
-        indices = torch.stack((rows, cols), dim=-1)[order]
+        destination = dense_offsets[owners] + rows * shapes[owners, 1] + cols
+        values = torch.empty_like(output.x).index_copy_(0, destination, output.x)
+        positions = torch.empty_like(output.abs_positions).index_copy_(
+            0, destination, output.abs_positions
+        )
+        indices = torch.stack((rows, cols), dim=-1)
+        indices = torch.empty_like(indices).index_copy_(0, destination, indices)
         return PackedTensor2d(
-            output.x[order],
-            lengths_to_cu_seqlens(counts),
+            values,
+            dense_offsets,
             maximum,
             shapes,
             indices,
-            output.abs_positions[order],
+            positions,
         )
 
     return merge
@@ -111,26 +112,23 @@ def _tile_merger(
 def partition_packed_windows(
     input: PackedTensor2d, window: tuple[int, int], output_window: tuple[int, int], *, crop: bool
 ) -> PackedWindows:
-    """Reorder only valid tokens into packed windows without a padded spatial canvas."""
+    """Scatter rectangular grids into zero-aligned windows for existing packed attention."""
     grid = _window_grid(input, window)
     window_ids, slots = _source_indices(input, window, grid)
-    order = (window_ids * (window[0] * window[1]) + slots).argsort()
-    counts = torch.zeros(
-        grid.owners.shape[0], dtype=torch.int64, device=input.x.device
-    ).scatter_add(0, window_ids, torch.ones_like(window_ids))
-    tokens = PackedTensor(
-        input.x[order],
-        lengths_to_cu_seqlens(counts),
-        window[0] * window[1],
-        input.abs_positions[order],
-    )
+    area = window[0] * window[1]
+    token_count = grid.owners.shape[0] * area
+    source_indices = window_ids * area + slots
+    values = input.x.new_zeros((token_count, input.x.shape[-1]))
+    values.index_copy_(0, source_indices, input.x)
+    positions = input.abs_positions.new_zeros((token_count, 2))
+    positions.index_copy_(0, source_indices, input.abs_positions)
+    boundaries = torch.arange(grid.owners.shape[0] + 1, device=input.x.device) * area
+    tokens = PackedTensor(values, boundaries, area, positions)
     if not crop:
-        return PackedWindows(tokens, slots[order], _tile_merger(input, grid, window, output_window))
-    inverse = torch.empty_like(order)
-    inverse.scatter_(0, order, torch.arange(order.shape[0], device=order.device))
+        return PackedWindows(tokens, _tile_merger(input, grid, window, output_window))
 
     def merge(output: PackedTensor) -> PackedTensor2d:
-        """Restore original valid-token order and preserve its exact spatial metadata."""
-        return input._replace(x=output.x[inverse])
+        """Gather original grid slots, discarding only synthetic window alignment tokens."""
+        return input.with_features(output.x[source_indices])
 
-    return PackedWindows(tokens, slots[order], merge)
+    return PackedWindows(tokens, merge)

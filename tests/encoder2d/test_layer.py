@@ -1,48 +1,38 @@
-"""Spatial residual behavior, validity, and gradients across both storage layouts."""
+"""Spatial residual behavior, extents, and gradients across both storage layouts."""
 
 import pytest
 import torch
 from torch import nn
 
 from stackformers import (
-    PaddedTensor2d,
+    PackedTensor2d,
     SwiGLU,
     SwiGLUConfig,
     TransformerLayer2d,
     WindowSelfAttention2d,
 )
-from stackformers.attention2d.sequence import materialize_spatial_mask
-from tests.conftest import atol
 
 
-@pytest.mark.parametrize("packed", [False, True])
-def test_zero_branches_preserve_residual(
-    block: TransformerLayer2d, source: PaddedTensor2d, packed: bool
-) -> None:
-    """Zero branch weights leave valid input values and physical metadata untouched."""
+def test_zero_branches_preserve_residual(block: TransformerLayer2d, source: PackedTensor2d) -> None:
+    """Zero branch weights leave input values and position metadata untouched."""
     with torch.no_grad():
         for parameter in block.parameters():
             parameter.zero_()
-    input = source.to_packed() if packed else source
+    input = source
     result = block(input)
     assert type(result) is type(input)
     assert result.abs_positions is input.abs_positions
-    valid = materialize_spatial_mask(source)
-    output = result.to_padded()
-    torch.testing.assert_close(output.x[valid], source.x[valid])
-    assert torch.equal(output.x[~valid], torch.zeros_like(output.x[~valid]))
+    output = result
+    torch.testing.assert_close(output.x, source.x)
 
 
-def test_layout_parity(block: TransformerLayer2d, source: PaddedTensor2d) -> None:
-    """Packed execution retains hole topology and agrees with the dense residual block."""
-    padded = block(source)
-    packed = block(source.to_packed()).to_padded()
-    tol = atol(source.x.dtype)
-    torch.testing.assert_close(padded.x, packed.x, atol=tol, rtol=tol)
-    valid = materialize_spatial_mask(source)
-    torch.testing.assert_close(padded.abs_positions[valid], packed.abs_positions[valid])
-    assert padded.mask is source.mask
-    assert padded.spatial_shapes is source.spatial_shapes
+def test_metadata(block: TransformerLayer2d, source: PackedTensor2d) -> None:
+    """Residual computation preserves token layout and absolute position metadata."""
+    result = block(source)
+    assert result.x.shape == source.x.shape
+    assert result.abs_positions is source.abs_positions
+    assert result.spatial_shapes is source.spatial_shapes
+    assert torch.isfinite(result.x).all()
 
 
 @pytest.fixture
@@ -56,12 +46,11 @@ def gradient_block(device: torch.device) -> TransformerLayer2d:
     ).to(device)
 
 
-@pytest.mark.parametrize("packed", [False, True])
-def test_gradients(gradient_block: TransformerLayer2d, device: torch.device, packed: bool) -> None:
+def test_gradients(gradient_block: TransformerLayer2d, device: torch.device) -> None:
     """Both residual branches receive gradients without severing the input path."""
     values = torch.randn(3, 5, 8, device=device, requires_grad=True)
-    input = PaddedTensor2d.from_list([values])
-    output = gradient_block(input.to_packed()) if packed else gradient_block(input)
+    input = PackedTensor2d.from_list([values])
+    output = gradient_block(input)
     output.x.square().mean().backward()
     assert values.grad is not None and torch.isfinite(values.grad).all()
     for parameter in gradient_block.parameters():
