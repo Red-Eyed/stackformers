@@ -52,3 +52,61 @@ def test_gradients(device: torch.device) -> None:
     grid = torch.randn(3, 5, 8, device=device, requires_grad=True)
     PackedTensor2d.from_list([grid]).to_padded().sum().backward()
     torch.testing.assert_close(grid.grad, torch.ones_like(grid))
+
+
+@pytest.fixture(params=[2, (2, 3)])
+def alignment(request: pytest.FixtureRequest) -> int | tuple[int, int]:
+    """Exercise shared and independent per-axis alignment multiples."""
+    value: int | tuple[int, int] = request.param
+    return value
+
+
+def test_align(
+    grids: list[Float[Tensor, "height width d"]],
+    nonuniform_positions: list[Float[Tensor, "height width 2"]],
+    alignment: int | tuple[int, int],
+) -> None:
+    """Alignment preserves original values and arbitrary positions and pads both with zeros."""
+    source = PackedTensor2d.from_list(grids, abs_positions=nonuniform_positions)
+    actual = source.align(alignment)
+    wh, ww = (alignment, alignment) if isinstance(alignment, int) else alignment
+    positions = actual.with_features(actual.abs_positions).to_list()
+    for data, points, grid, original_points in zip(
+        actual.to_list(), positions, grids, nonuniform_positions, strict=True
+    ):
+        height, width = grid.shape[:2]
+        padding = (0, 0, 0, (-width) % ww, 0, (-height) % wh)
+        torch.testing.assert_close(data, torch.nn.functional.pad(grid, padding))
+        torch.testing.assert_close(points, torch.nn.functional.pad(original_points, padding))
+    assert actual.align(alignment) is actual
+
+
+def test_constructor_alignment(
+    spatial_input: Float[Tensor, "b height width d"], alignment: int | tuple[int, int]
+) -> None:
+    """Both constructors expose the same alignment contract as the explicit helper."""
+    expected = PackedTensor2d.from_list(list(spatial_input.unbind())).align(alignment)
+    tensor = PackedTensor2d.from_tensor(spatial_input, alignment=alignment)
+    listed = PackedTensor2d.from_list(list(spatial_input.unbind()), alignment=alignment)
+    for actual in (tensor, listed):
+        torch.testing.assert_close(actual.x, expected.x)
+        torch.testing.assert_close(actual.abs_positions, expected.abs_positions)
+        assert actual.grid_shapes == expected.grid_shapes
+        torch.testing.assert_close(actual.cu_seqlens, expected.cu_seqlens)
+
+
+def test_single_grid_borrows_input(spatial_input: Float[Tensor, "b height width d"]) -> None:
+    """A single contiguous input grid needs no feature copy when no padding is requested."""
+    source = PackedTensor2d.from_tensor(spatial_input[:1])
+    assert source.x.data_ptr() == spatial_input.data_ptr()
+
+
+@pytest.mark.parametrize("invalid", [0, -1])
+def test_invalid_alignment(spatial_input: Float[Tensor, "b height width d"], invalid: int) -> None:
+    """Reject invalid multiples at every public alignment boundary."""
+    with pytest.raises(ValueError):
+        PackedTensor2d.from_tensor(spatial_input, alignment=invalid)
+    with pytest.raises(ValueError):
+        PackedTensor2d.from_list(list(spatial_input.unbind()), alignment=invalid)
+    with pytest.raises(ValueError):
+        PackedTensor2d.from_tensor(spatial_input).align(invalid)

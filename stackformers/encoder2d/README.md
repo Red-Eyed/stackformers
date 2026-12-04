@@ -35,6 +35,10 @@ The injected 1D encoder must preserve feature width, token count, and window
 boundaries. A shape change is rejected before reassembly. Windows are zero-aligned;
 added slots participate in attention. Preparation and its inverse are local to each
 forward call; no persistent topology or autograd cache is introduced.
+Each window is a contiguous chunk of stored tokens. On already aligned records,
+partitioning creates cumulative lengths and borrows features and positions unchanged.
+Use constructor `alignment=` or `PackedTensor2d.align(...)` to prepare reusable
+aligned storage before running multiple stages.
 
 ## Tokenwise operations and registration
 

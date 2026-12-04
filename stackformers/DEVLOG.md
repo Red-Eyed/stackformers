@@ -967,3 +967,28 @@ explicit construction recipe. No learned weights or attention backend code chang
 
 Validation for the policy consolidation: 372 targeted spatial and public API tests
 pass, including the 64-case ONNX Runtime matrix. Formatting, lint, and types pass.
+
+
+## Contiguous chunks for native packed attention
+
+Version 6.0.0rc6 uses consecutive stored tokens as attention sequences, as selected
+by the caller, instead of rearranging rectangular tiles. Alignment is available
+through PackedTensor2d.align and both constructors. Features and arbitrary absolute
+positions receive matching zero padding. For already aligned inputs, partitioning
+borrows both tensors and creates only cumulative lengths; the self-attention merge
+also borrows the output storage. Single-grid construction avoids concatenation.
+
+Native cumulative lengths use int32 on the input device. Export uses int64 because
+the installed ONNX repeat_interleave lowering produces incompatible Range types
+from int32 counts. Existing attention backend code remains unchanged. Partition
+implementation and tests now live in windows.py, removing another module.
+
+All 389 targeted spatial and public API tests pass, including 64 static/dynamic
+ONNX Runtime cases at opsets 18–25. Checks cover gradients, arbitrary positions,
+alignment, exact storage identity, and independent consecutive-chunk references.
+Compiled execution retains native int32 boundaries; the export-only workaround
+reads the actual export context because Dynamo folds is_exporting() to true during
+ordinary compilation as well. Formatting, lint, and Pyrefly pass.
+Window membership and pooled placement differ from rc5, so old latency comparisons
+are not numerical-equivalence evidence for this change. CUDA kernel latency and
+model quality remain unmeasured on this Mac.

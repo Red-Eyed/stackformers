@@ -68,31 +68,33 @@ def reference(
     wh, ww = layer.window_size
     oh, ow = layer.output_window_size
     batch, height, width, dim = x.shape
-    result = x.new_zeros(batch, (height + wh - 1) // wh * oh, (width + ww - 1) // ww * ow, dim)
-    for b in range(batch):
-        for y in range(0, height, wh):
-            for col in range(0, width, ww):
-                values = x[b, y : y + wh, col : col + ww]
-                h, w = values.shape[:2]
-                yy, xx = torch.meshgrid(
-                    torch.arange(y, y + h, device=x.device),
-                    torch.arange(col, col + w, device=x.device),
-                    indexing="ij",
-                )
-                positions = torch.stack((yy, xx), dim=-1).float()
-                positions = torch.nn.functional.pad(
-                    positions, (0, 0, 0, ww - w, 0, wh - h)
-                ).reshape(-1, 2)
-                values = torch.nn.functional.pad(
-                    values, (0, 0, 0, ww - values.shape[1], 0, wh - values.shape[0])
-                )
-                source = values.reshape(-1, dim)
-                slots = torch.arange(wh * ww, device=x.device)
-                tile = reference_tile(layer, source, slots, positions).reshape(oh, ow, dim)
-                result[
-                    b, y // wh * oh : (y // wh + 1) * oh, col // ww * ow : (col // ww + 1) * ow
-                ] = tile
-    return result
+    results: list[Tensor] = []
+    for grid in x:
+        yy, xx = torch.meshgrid(
+            torch.arange(height, device=x.device),
+            torch.arange(width, device=x.device),
+            indexing="ij",
+        )
+        points = torch.stack((yy, xx), dim=-1).float()
+        values = torch.nn.functional.pad(grid, (0, 0, 0, (-width) % ww, 0, (-height) % wh)).flatten(
+            0, 1
+        )
+        points = torch.nn.functional.pad(
+            points, (0, 0, 0, (-width) % ww, 0, (-height) % wh)
+        ).flatten(0, 1)
+        slots = torch.arange(wh * ww, device=x.device)
+        chunks = [
+            reference_tile(
+                layer, values[start : start + wh * ww], slots, points[start : start + wh * ww]
+            )
+            for start in range(0, values.shape[0], wh * ww)
+        ]
+        results.append(
+            torch.cat(chunks).reshape(
+                (height + wh - 1) // wh * oh, (width + ww - 1) // ww * ow, dim
+            )
+        )
+    return torch.stack(results)
 
 
 def reference_positions(
@@ -105,21 +107,17 @@ def reference_positions(
     oh, ow = layer.output_window_size
     height, width = grid.shape[:2]
     shape = ((height + wh - 1) // wh * oh, (width + ww - 1) // ww * ow)
-    expected = positions.new_zeros((*shape, 2))
-    for y in range(0, height, wh):
-        for x in range(0, width, ww):
-            values = grid[y : y + wh, x : x + ww]
-            slots = torch.arange(wh * ww, device=grid.device)
-            coordinates = positions[y : y + wh, x : x + ww]
-            coordinates = torch.nn.functional.pad(
-                coordinates, (0, 0, 0, ww - values.shape[1], 0, wh - values.shape[0])
-            ).reshape(-1, 2)
-            tile = reference_anchors(
-                coordinates, slots, layer.window_size, layer.output_window_size
-            )
-            out_y, out_x = (y // wh * oh, x // ww * ow)
-            expected[out_y : out_y + oh, out_x : out_x + ow] = tile.reshape(oh, ow, 2)
-    return expected
+    points = torch.nn.functional.pad(
+        positions, (0, 0, 0, (-width) % ww, 0, (-height) % wh)
+    ).flatten(0, 1)
+    slots = torch.arange(wh * ww, device=grid.device)
+    chunks = [
+        reference_anchors(
+            points[start : start + wh * ww], slots, layer.window_size, layer.output_window_size
+        )
+        for start in range(0, points.shape[0], wh * ww)
+    ]
+    return torch.cat(chunks).reshape(*shape, 2)
 
 
 def test_reference(

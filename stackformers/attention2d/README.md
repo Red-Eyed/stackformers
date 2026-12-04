@@ -7,7 +7,7 @@ and restore spatial layout. There is one execution path. Kernel selection,
 ```python
 from stackformers import PackedTensor2d, WindowSelfAttention2d, CrossAttnPooling2d
 
-source = PackedTensor2d.from_list(grids, abs_positions=positions)
+source = PackedTensor2d.from_list(grids, abs_positions=positions, alignment=4)
 attention = WindowSelfAttention2d(96, window_size=(4, 4), num_heads=4)
 pooling = CrossAttnPooling2d(96, window_size=(4, 4), output_window_size=(2, 2))
 output = pooling(attention(source))
@@ -18,17 +18,29 @@ output = pooling(attention(source))
 Every input sample is a complete rectangle. `PackedTensor2d` concatenates features
 and absolute positions with known `grid_shapes`, per-sample `cu_seqlens`,
 `spatial_shapes`, integer `grid_indices`, and `max_spatial_shape`. Supplied `abs_positions` can be nonuniform;
-the logical grid layout determines window membership. Omitted positions default to
+consecutive tokens in storage determine window membership. Omitted positions default to
 regular row/column coordinates. Constructors validate external inputs; direct
 record construction trusts metadata.
 
 Preparation zero-aligns each rectangle to complete windows, like convolution
 padding. Synthetic feature and position slots are zero and participate in
 attention. There are no spatial masks, excluded slots, neighbor searches, or sorts.
-Window preparation reshapes each grid, zero-aligns its dimensions, and rearranges
-values and positions into window-major storage. Sequence boundaries are arithmetic
-multiples of window area. The bound inverse restores each grid without discovering
-its topology from device tensors. Pooling restores complete output tiles.
+`source.align(n)` rounds both grid axes up to multiples of `n`; a tuple selects
+independent axis multiples. Both constructors accept the same `alignment=` option.
+Already aligned records are returned unchanged. Align once during construction to
+reuse that storage across stages with matching alignment.
+
+Partitioning returns an existing 1D `PackedTensor` and a bound merge operation.
+Each sequence contains `wh*ww` consecutive stored tokens, regardless of rectangular
+tile membership. Features and positions borrow aligned storage without permutation,
+gathering, or sorting. Device-side int32 boundaries are arithmetic multiples of
+the sequence length, matching native `varlen_attn`. For example, an aligned 8×8 grid
+with a 4×4 window has four consecutive 16-token chunks, each spanning two full rows.
+Changing window size changes boundaries without rearranging storage.
+
+The bound inverse restores each grid without discovering its topology from device
+tensors. Self-attention crops padding when needed. Pooling places consecutive query
+outputs into the output grid in storage order.
 The pooled extent is `ceil(H/wh)*oh` by `ceil(W/ww)*ow`.
 
 `to_list()` returns rectangular feature views. `to_padded()` is an optional output
@@ -54,7 +66,8 @@ position scales. Injected attention owns its encoding; do not supply both.
 The existing default RoPEND does not differentiate through rotary positions.
 
 Pooling repeats learned query features per window. `CentroidQueryPositions`
-assigns source slots to output regions using `floor(row*oh/wh)` and
+views each contiguous chunk as `[wh,ww]` and assigns its slots to output regions
+using `floor(row*oh/wh)` and
 `floor(col*ow/ww)`. Indexed reductions compute region centroids, including zero
 alignment positions. Regions with no assigned source slots use the whole-window
 centroid. Queries attend to the entire source window; regions determine positions
@@ -84,6 +97,10 @@ shared 1D encoder stages, and a composed spatial encoder. Tests cover static and
 dynamic spatial dimensions, singleton axes, aligned and unaligned boundaries, and
 arbitrary absolute positions supplied as graph inputs. Existing attention code is
 unchanged.
+
+During export, preparation creates int64 boundaries to avoid a type mismatch in the
+installed exporter's `repeat_interleave` lowering. Eager and compiled execution
+retain the native int32 contract.
 
 Use a tensor I/O export adapter: accept data and absolute-position tensors, construct
 `PackedTensor2d.from_tensor(...)` inside `forward`, call the existing spatial model,

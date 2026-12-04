@@ -23,37 +23,28 @@ def test_window_reference(
     source = PackedTensor2d.from_list(list(spatial_input.unbind()))
     result = attention(source)
     expected = torch.empty_like(spatial_input)
-    for y in range(0, spatial_input.shape[1], 2):
-        for x in range(0, spatial_input.shape[2], 3):
-            tile = spatial_input[:, y : y + 2, x : x + 3]
-            aligned = torch.nn.functional.pad(
-                tile, (0, 0, 0, 3 - tile.shape[2], 0, 2 - tile.shape[1])
+    height, width = spatial_input.shape[1:3]
+    for index, grid in enumerate(spatial_input):
+        yy, xx = torch.meshgrid(
+            torch.arange(height, device=grid.device),
+            torch.arange(width, device=grid.device),
+            indexing="ij",
+        )
+        points = torch.stack((yy, xx), dim=-1).float()
+        values = torch.nn.functional.pad(grid, (0, 0, 0, (-width) % 3, 0, (-height) % 2))
+        positions = torch.nn.functional.pad(points, (0, 0, 0, (-width) % 3, 0, (-height) % 2))
+        flat, points = values.flatten(0, 1), positions.flatten(0, 1)
+        outputs: list[Tensor] = []
+        for offset in range(0, flat.shape[0], 6):
+            chunk = PackedTensor(
+                flat[offset : offset + 6],
+                torch.tensor([0, 6], device=grid.device, dtype=torch.int32),
+                6,
+                points[offset : offset + 6],
             )
-            tokens = aligned.reshape(2, 6, 8)
-            rows, cols = torch.meshgrid(
-                torch.arange(tile.shape[1], device=tokens.device),
-                torch.arange(tile.shape[2], device=tokens.device),
-                indexing="ij",
-            )
-            positions = torch.stack((rows, cols), dim=-1).reshape(1, -1, 2).float()
-            positions = (positions + positions.new_tensor([y, x])).reshape(
-                1, tile.shape[1], tile.shape[2], 2
-            )
-            positions = torch.nn.functional.pad(
-                positions, (0, 0, 0, 3 - tile.shape[2], 0, 2 - tile.shape[1])
-            )
-            positions = positions.reshape(1, 6, 2).expand(2, -1, -1)
-            output = attention.attention(
-                PackedTensor(
-                    tokens.reshape(-1, 8),
-                    torch.arange(3, device=tokens.device) * 6,
-                    6,
-                    positions.reshape(-1, 2),
-                )
-            )
-            expected[:, y : y + 2, x : x + 3] = output.reshape(2, 2, 3, 8)[
-                :, : tile.shape[1], : tile.shape[2]
-            ]
+            outputs.append(attention.attention(chunk))
+        output = torch.cat(outputs).reshape_as(values)
+        expected[index] = output[:height, :width]
     torch.testing.assert_close(
         result.to_padded(), expected, atol=atol(result.x.dtype), rtol=atol(result.x.dtype)
     )

@@ -5,10 +5,9 @@ from typing import TYPE_CHECKING
 import torch.nn as nn
 from typing_extensions import override
 
-from stackformers.attention2d.packed_windows import partition_packed_windows
 from stackformers.attention2d.protocols import WindowCoordinates
 from stackformers.attention2d.sequence import PackedTensor2d
-from stackformers.attention2d.windows import validate_window
+from stackformers.attention2d.windows import partition_windows, validate_window
 from stackformers.mlm.protocols import EncoderLike
 
 
@@ -36,7 +35,7 @@ class WindowEncoderStage2d(nn.Module):
     @override
     def forward(self, input: PackedTensor2d) -> PackedTensor2d:
         """Prepare one packed partition for all blocks and restore absolute output positions."""
-        windows = partition_packed_windows(input, self.window_size, self.window_size, crop=True)
+        windows = partition_windows(input, self.window_size, self.window_size, crop=True)
         context, _ = self.coordinates.packed(windows.tokens)
         encoded = self.encoder(context)
         if encoded.shape != windows.tokens.x.shape:

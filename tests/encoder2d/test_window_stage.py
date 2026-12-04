@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from jaxtyping import Float
     from torch import Tensor
 
-    from stackformers.attention2d.packed_windows import PackedWindows
+    from stackformers.attention2d.windows import PackedWindows
     from stackformers.sequence import PackedTensor, SequenceInput
 
 
@@ -71,7 +71,7 @@ def test_one_preparation_per_call(
     stage: WindowEncoderStage2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two blocks share one partition/frame, while subsequent calls prepare fresh input shapes."""
-    partition = window_stage.partition_packed_windows
+    partition = window_stage.partition_windows
     prepare = stage.coordinates.packed
     partitions: list[int] = []
     frames: list[int] = []
@@ -94,7 +94,7 @@ def test_one_preparation_per_call(
         frames.append(1)
         return prepare(context)
 
-    monkeypatch.setattr(window_stage, "partition_packed_windows", counted_partition)
+    monkeypatch.setattr(window_stage, "partition_windows", counted_partition)
     monkeypatch.setattr(stage.coordinates, "packed", counted_frame)
     first = stage(source)
     assert len(partitions) == len(frames) == 1

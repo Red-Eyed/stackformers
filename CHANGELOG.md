@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc6]
+
+### Backwards Incompatible Changes
+
+- Group consecutive stored tokens into attention sequences instead of rearranging
+  rectangular tiles. A window contains `wh*ww` tokens in existing storage order;
+  this changes attention membership and pooled output placement versus rc5.
+- Consolidate partitioning into `attention2d.windows.partition_windows`, which returns
+  a 1D `PackedTensor` and its bound merge operation. Remove `packed_windows.py`.
+
+### Improvements
+
+- Add `PackedTensor2d.align(n)` and `alignment=` to both constructors. Accept a shared
+  positive axis multiple or a `(height, width)` pair, padding data and positions
+  with zeros. Already aligned records retain their storage.
+- Borrow aligned features and positions when partitioning. Generate device-side
+  int32 sequence boundaries for existing native variable-length attention; ONNX
+  export uses int64 boundaries for compatibility with the installed exporter.
+- Avoid feature and position concatenation for a single grid. Preserve packed
+  execution, mask-free alignment, and existing attention backend code.
+
 ## [6.0.0rc5]
 
 ### Backwards Incompatible Changes

@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
+from stackformers.attention2d.windows import validate_window
 from stackformers.sequence import lengths_to_cu_seqlens
 
 if TYPE_CHECKING:
@@ -58,6 +59,28 @@ def _positions(
     return positions
 
 
+def _alignment(n: int | tuple[int, int]) -> tuple[int, int]:
+    """Use one positive multiple for both axes or explicit per-axis multiples."""
+    window = (n, n) if isinstance(n, int) else n
+    validate_window(window)
+    return window
+
+
+def _align_grid(
+    grid: Float[Tensor, "height width c"], window: tuple[int, int]
+) -> Float[Tensor, "aligned_height aligned_width c"]:
+    """Zero-pad only when required, preserving the order of every original slot."""
+    if window == (1, 1):
+        return grid
+    height, width = grid.shape[:2]
+    wh, ww = window
+    pad_h = ((height + wh - 1) // wh) * wh - height
+    pad_w = ((width + ww - 1) // ww) * ww - width
+    if not torch.compiler.is_compiling() and pad_h == 0 and pad_w == 0:
+        return grid
+    return F.pad(grid, (0, 0, 0, pad_w, 0, pad_h))
+
+
 class PackedTensor2d(NamedTuple):
     """Rectangular grids packed by sample, with topology separate from absolute positions.
 
@@ -82,19 +105,22 @@ class PackedTensor2d(NamedTuple):
         grids: Sequence[Float[Tensor, "height width d"]],
         *,
         abs_positions: Sequence[Float[Tensor, "height width 2"]] | None = None,
+        alignment: int | tuple[int, int] = 1,
     ) -> PackedTensor2d:
         """Concatenate rectangular grids without a shared padded spatial canvas."""
         _validate_grids(grids)
-        positions = torch.cat(
-            [
-                rearrange(position, "y x c -> (y x) c")
-                for position in _positions(grids, abs_positions)
-            ]
-        )
+        window = _alignment(alignment)
+        aligned_positions = [
+            _align_grid(position, window) for position in _positions(grids, abs_positions)
+        ]
+        grids = [_align_grid(grid, window) for grid in grids]
+        points = [rearrange(position, "y x c -> (y x) c") for position in aligned_positions]
+        positions = points[0] if len(points) == 1 else torch.cat(points)
         shapes = torch.tensor(
             [grid.shape[:2] for grid in grids], device=grids[0].device, dtype=torch.int64
         )
-        values = torch.cat([rearrange(grid, "y x d -> (y x) d") for grid in grids])
+        flattened = [rearrange(grid, "y x d -> (y x) d") for grid in grids]
+        values = flattened[0] if len(flattened) == 1 else torch.cat(flattened)
         indices = torch.cat([_grid_indices(grid) for grid in grids])
         counts = shapes.prod(dim=1)
         maximum = (max(grid.shape[0] for grid in grids), max(grid.shape[1] for grid in grids))
@@ -114,10 +140,24 @@ class PackedTensor2d(NamedTuple):
         x: Float[Tensor, "b height width d"],
         *,
         abs_positions: Float[Tensor, "b height width 2"] | None = None,
+        alignment: int | tuple[int, int] = 1,
     ) -> PackedTensor2d:
         """Pack batched 2D data while retaining shape-derived grid dimensions."""
         positions = None if abs_positions is None else list(abs_positions.unbind(0))
-        return cls.from_list(list(x.unbind(0)), abs_positions=positions)
+        return cls.from_list(list(x.unbind(0)), abs_positions=positions, alignment=alignment)
+
+    def align(self, n: int | tuple[int, int]) -> PackedTensor2d:
+        """Zero-align grid axes and positions; already aligned records borrow storage unchanged."""
+        window = _alignment(n)
+        if not torch.compiler.is_compiling() and all(
+            height % window[0] == 0 and width % window[1] == 0 for height, width in self.grid_shapes
+        ):
+            return self
+        return self.from_list(
+            self.to_list(),
+            abs_positions=self.with_features(self.abs_positions).to_list(),
+            alignment=window,
+        )
 
     def with_features(self, x: Float[Tensor, "nt d"]) -> PackedTensor2d:
         """Replace features while borrowing grid metadata, including during graph capture."""

@@ -7,10 +7,9 @@ from typing_extensions import override
 
 from stackformers.attention.protocols import SelfAttn
 from stackformers.attention2d.factory import build_window_coordinates, build_window_self_attention
-from stackformers.attention2d.packed_windows import partition_packed_windows
 from stackformers.attention2d.protocols import WindowCoordinates
 from stackformers.attention2d.sequence import PackedTensor2d
-from stackformers.attention2d.windows import validate_window
+from stackformers.attention2d.windows import partition_windows, validate_window
 from stackformers.positional.protocols import PosEncoding
 
 
@@ -47,7 +46,7 @@ class WindowSelfAttention2d(nn.Module):
         """Prepare aligned packed windows, delegate attention, and restore the grid layout."""
         if input.x.shape[-1] != self.dim:
             raise ValueError("input channel dimension must equal dim")
-        windows = partition_packed_windows(input, self.window_size, self.window_size, crop=True)
+        windows = partition_windows(input, self.window_size, self.window_size, crop=True)
         tokens = windows.tokens
         context, _ = self.coordinates.packed(tokens)
         attended = self.attention(context)

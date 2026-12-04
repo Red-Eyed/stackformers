@@ -9,7 +9,7 @@ import torch.nn as nn
 from einops import rearrange, repeat
 
 from stackformers.attention2d.coordinates import accumulation_positions
-from stackformers.attention2d.windows import validate_window
+from stackformers.attention2d.windows import sequence_boundaries, validate_window
 from stackformers.sequence import PackedTensor
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ def packed_queries(
         anchors = _centroids(sums, counts, positions.sum(dim=1), window_counts)
         anchors = anchors.to(dtype=context.abs_positions.dtype)
     values = repeat(features, "n d -> (b n) d", b=batch)
-    boundaries = torch.arange(batch + 1, device=context.x.device) * count
+    boundaries = sequence_boundaries(batch, count, context.x.device)
     return PackedTensor(values, boundaries, count, rearrange(anchors, "b n c -> (b n) c"))
 
 
