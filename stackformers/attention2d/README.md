@@ -90,6 +90,13 @@ column neighbours for the second. Missing neighbours are excluded; an axis with
 no pairs or zero mean separation uses scale one. Nonuniform spacing remains
 nonuniform. Packed geometry uses stored tokens without a padded canvas.
 
+Packed window preparation sorts valid tokens once and constructs the inverse by
+scattering that permutation. Both coordinate axes share one neighbour lookup and
+sentinel storage; holes and empty windows remain part of the topology contract.
+Window boundaries still round up to complete tiles. Synthetic alignment slots
+are omitted from packed storage. Packed execution uses the existing 1D variable-length
+attention path when eligible; padded SDPA remains its compatibility fallback.
+
 Coordinate arithmetic promotes float16 and bfloat16 to float32 and retains supplied
 float64 precision. Normalization subtracts a valid local source origin before
 computing its centered offsets; only the final normalized attention coordinates

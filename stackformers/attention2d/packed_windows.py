@@ -126,7 +126,8 @@ def partition_packed_windows(
     )
     if not crop:
         return PackedWindows(tokens, slots[order], _tile_merger(input, grid, window, output_window))
-    inverse = order.argsort()
+    inverse = torch.empty_like(order)
+    inverse.scatter_(0, order, torch.arange(order.shape[0], device=order.device))
 
     def merge(output: PackedTensor) -> PackedTensor2d:
         """Restore original valid-token order and preserve its exact spatial metadata."""

@@ -59,7 +59,9 @@ def _owners(context: PackedTensor) -> Int[Tensor, "nt"]:
     )
 
 
-def _spacing(total: Float[Tensor, "b"], count: Float[Tensor, "b"]) -> Float[Tensor, "b"]:
+def _spacing(
+    total: Float[Tensor, "*shape"], count: Float[Tensor, "*shape"]
+) -> Float[Tensor, "*shape"]:
     """Use unit scale when no positive adjacent separation is available."""
     mean = total / count.clamp_min(1)
     return torch.where(mean > 0, mean, torch.ones_like(mean))
@@ -126,10 +128,7 @@ class NormalizedWindowCoordinates(GeometryModule):
             relative = positions - origins[owners]
             sums = positions.new_zeros((lengths.shape[0], 2)).index_add(0, owners, relative)
             centers = sums / rearrange(lengths.clamp_min(1), "b -> b 1")
-            scales = torch.stack(
-                [self._packed_spacing(relative, owners, slots, lengths, axis) for axis in (0, 1)],
-                dim=-1,
-            )
+            scales = self._packed_scales(relative, owners, slots, lengths)
             normalized_context = ((relative - centers[owners]) / scales[owners]).float()
 
         def transform(queries: PackedTensor) -> PackedTensor:
@@ -143,29 +142,31 @@ class NormalizedWindowCoordinates(GeometryModule):
 
         return context._replace(abs_positions=normalized_context), transform
 
-    def _packed_spacing(
+    def _packed_scales(
         self,
         positions: Float[Tensor, "nt 2"],
         owners: Int[Tensor, "nt"],
         slots: Int[Tensor, "nt"],
         lengths: Int[Tensor, "b"],
-        axis: int,
-    ) -> Float[Tensor, "b"]:
-        """Average only present immediate neighbours on the selected topology axis."""
+    ) -> Float[Tensor, "b 2"]:
+        """Share sorted topology and sentinel storage across both neighbour axes."""
         wh, ww = self.window
         area = wh * ww
         keys = owners * area + slots
-        offset = ww if axis == 0 else 1
-        inside = slots // ww < wh - 1 if axis == 0 else slots % ww < ww - 1
-        target = keys + offset
+        offsets = keys.new_tensor([ww, 1])
+        inside = torch.stack((slots // ww < wh - 1, slots % ww < ww - 1), dim=-1)
+        target = rearrange(keys, "nt -> nt 1") + offsets
         indices = torch.searchsorted(keys, target)
         # A sentinel keeps empty packs and missing neighbours safe to gather.
         padded_keys = torch.cat((keys, keys.new_full((1,), -1)))
         padded_positions = torch.cat((positions, positions.new_zeros((1, 2))))
         valid = inside & (padded_keys[indices] == target)
-        distances = (padded_positions[indices, axis] - positions[:, axis]).abs()
-        total = positions.new_zeros(lengths.shape).index_add(
+        axes = torch.arange(2, device=positions.device)
+        distances = (padded_positions[indices, axes] - positions).abs()
+        total = positions.new_zeros((lengths.shape[0], 2)).index_add(
             0, owners, distances.masked_fill(~valid, 0)
         )
-        counts = positions.new_zeros(lengths.shape).index_add(0, owners, valid.to(positions.dtype))
+        counts = positions.new_zeros((lengths.shape[0], 2)).index_add(
+            0, owners, valid.to(positions.dtype)
+        )
         return _spacing(total, counts)

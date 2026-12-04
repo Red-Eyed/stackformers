@@ -5,8 +5,40 @@ import torch
 from einops import rearrange
 
 from stackformers.attention2d.coordinates import NormalizedWindowCoordinates
-from stackformers.sequence import PackedTensor, PaddedTensor
+from stackformers.sequence import PackedTensor, PaddedTensor, materialize_padding_mask
 from tests.conftest import atol
+
+
+@pytest.fixture(params=[(2, 3), (1, 6), (6, 1)])
+def window(request: pytest.FixtureRequest) -> tuple[int, int]:
+    """Exercise rectangular windows and axes without any possible neighbours."""
+    shape: tuple[int, int] = request.param
+    return shape
+
+
+@pytest.fixture(params=[[0, 2, 3, 5], [1], []])
+def sparse_context(context: PaddedTensor, request: pytest.FixtureRequest) -> PaddedTensor:
+    """Retain topology holes, singleton packs, or fully empty packs."""
+    valid = torch.zeros_like(materialize_padding_mask(context))
+    valid[1, request.param] = True
+    return context._replace(mask=valid)
+
+
+def test_sparse_packed_matches_dense(sparse_context: PaddedTensor, window: tuple[int, int]) -> None:
+    """Packed neighbour lookup excludes holes and never crosses a window boundary."""
+    coordinates = NormalizedWindowCoordinates(window)
+    packed = sparse_context.to_packed()
+    valid = materialize_padding_mask(sparse_context)
+    slots = torch.arange(6, device=packed.x.device).expand(3, -1)[valid]
+    dense, _ = coordinates.padded(sparse_context)
+    actual, transform = coordinates.packed(packed, slots)
+    tolerance = atol(torch.float32)
+    torch.testing.assert_close(
+        actual.abs_positions, dense.abs_positions[valid], atol=tolerance, rtol=tolerance
+    )
+    torch.testing.assert_close(
+        transform(packed).abs_positions, actual.abs_positions, atol=tolerance, rtol=tolerance
+    )
 
 
 @pytest.fixture
