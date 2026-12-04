@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc4]
+
+### Backwards Incompatible Changes
+
+- Retain shape-derived per-grid dimensions in `PackedTensor2d.grid_shapes`. Direct
+  record construction must provide this tuple consistently with existing metadata;
+  prefer `from_list` or the new `from_tensor` constructor.
+
+### Improvements
+
+- Replace data-dependent window topology discovery with reshape, zero alignment,
+  window rearrangement, and a bound inverse. Preserve arbitrary supplied absolute
+  positions and the existing packed spatial model API.
+- Add `PackedTensor2d.from_tensor(data, abs_positions=positions)` for batched 2D
+  structures. List views and dense output conversion use known grid dimensions
+  without reading device metadata.
+
+### Bug Fixes
+
+- Restore verified ONNX export through tensor I/O adapters that retain packed model
+  execution. Runtime parity covers static and dynamic spatial dimensions at opsets
+  18–25 for attention, pooling, shared encoder stages, and composed encoders.
+  With the installed exporter, use deferred runtime shape assertions during capture
+  and `optimize=False` during conversion to avoid an invalid optimized graph.
+  Python layout metadata must stay outside ONNX graph outputs.
+
 ## [6.0.0rc3]
 
 ### Backwards Incompatible Changes

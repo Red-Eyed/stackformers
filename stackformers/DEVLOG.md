@@ -928,3 +928,26 @@ baseline of 10.05, 7.21, and 35.33 ms respectively, encoder latency is approxima
 unchanged within a few percent; pooling is about twelve percent lower. Raw results
 are in work_dir/mac_2d_packed_only.json. Matched aligned inputs and seeded weights
 agree numerically; border-padding semantics differ for unaligned inputs.
+
+
+## Shape-derived windows with PackedTensor2d retained
+
+Version 6.0.0rc4 keeps PackedTensor2d as the spatial API and introduces known
+per-grid shape metadata. Partitioning now reshapes each grid, zero-aligns it,
+rearranges windows, calls the existing packed 1D attention, and reverses the bound
+rearrangement. Absolute positions remain arbitrary supplied values and never
+substitute for logical grid dimensions. No attention backend files change.
+
+Real ONNX tests replace the graph-capture-only check. Sixty-four static/dynamic
+cases pass at opsets 18–25 for self-attention, pooling, shared encoder stages, and
+a composed encoder, including singleton and aligned runtime dimensions and
+arbitrary position graph inputs. Tensor I/O adapters construct packed records
+inside the traced model. Direct mixed Python/tensor record outputs remain an
+exporter limitation. Dynamic conversion uses optimize=False to avoid an invalid
+graph produced by the installed optimizer; runtime optimization remains available.
+
+Alternating paired CPU benchmarks against 51a8211 show no material encoder speedup:
+35.00 to 34.74 ms for two blocks plus pooling on 64x256x96 data, four threads,
+float32, batch one. Self-attention is unchanged (9.89 to 9.92 ms), while pooling
+improves 6.45 to 6.22 ms. GPU performance remains unmeasured. The design and export
+simplifications are established; a broad performance improvement is not.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stackformers"
-version = "6.0.0rc3"
+version = "6.0.0rc4"
 description = "Composable PyTorch transformers for vision, spatial, and sequence research"
 readme = "README.md"
 license = { file = "LICENSE" }

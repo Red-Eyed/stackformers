@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 import torch
+import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
@@ -22,7 +23,7 @@ def _validate_grids(grids: Sequence[Float[Tensor, "height width d"]]) -> None:
         raise ValueError("at least one grid is required")
     first = grids[0]
     for grid in grids:
-        if grid.ndim != 3 or min(grid.shape) <= 0:
+        if grid.ndim != 3 or any(size <= 0 for size in grid.shape):
             raise ValueError("grids must have nonempty shape [H, W, C]")
         if grid.shape[-1] != first.shape[-1]:
             raise ValueError("all grids must have the same channel dimension")
@@ -62,7 +63,9 @@ class PackedTensor2d(NamedTuple):
 
     Every slot inside a grid's extent is stored. Positions may be nonuniform.
     ``max_spatial_shape`` bounds dense conversion without reading device metadata.
-    Direct construction trusts metadata. Conversions retain autograd history.
+    ``grid_shapes`` retains the known grid dimensions for reshape and export.
+    Factories keep it consistent with tensor metadata. Direct construction trusts
+    metadata. Conversions retain autograd history.
     """
 
     x: Float[Tensor, "nt d"]
@@ -71,6 +74,7 @@ class PackedTensor2d(NamedTuple):
     spatial_shapes: Int[Tensor, "b 2"]
     grid_indices: Int[Tensor, "nt 2"]
     abs_positions: Float[Tensor, "nt 2"]
+    grid_shapes: tuple[tuple[int, int], ...]
 
     @classmethod
     def from_list(
@@ -101,7 +105,19 @@ class PackedTensor2d(NamedTuple):
             shapes,
             indices,
             positions,
+            tuple((grid.shape[0], grid.shape[1]) for grid in grids),
         )
+
+    @classmethod
+    def from_tensor(
+        cls,
+        x: Float[Tensor, "b height width d"],
+        *,
+        abs_positions: Float[Tensor, "b height width 2"] | None = None,
+    ) -> PackedTensor2d:
+        """Pack batched 2D data while retaining shape-derived grid dimensions."""
+        positions = None if abs_positions is None else list(abs_positions.unbind(0))
+        return cls.from_list(list(x.unbind(0)), abs_positions=positions)
 
     def with_features(self, x: Float[Tensor, "nt d"]) -> PackedTensor2d:
         """Replace features while borrowing grid metadata, including during graph capture."""
@@ -112,6 +128,7 @@ class PackedTensor2d(NamedTuple):
             self.spatial_shapes,
             self.grid_indices,
             self.abs_positions,
+            self.grid_shapes,
         )
 
     def to_packed(self) -> PackedTensor2d:
@@ -119,22 +136,22 @@ class PackedTensor2d(NamedTuple):
         return self
 
     def to_padded(self, *, padding_value: float = 0.0) -> Float[Tensor, "b height width d"]:
-        """Return a dense feature tensor for output consumers; never used by spatial execution."""
-        batch = self.cu_seqlens.shape[0] - 1
+        """Pad rectangular grid views into a dense output tensor without index metadata."""
         height, width = self.max_spatial_shape
-        owners = torch.repeat_interleave(
-            torch.arange(batch, device=self.x.device),
-            self.cu_seqlens.diff(),
-            output_size=self.x.shape[0],
+        return torch.stack(
+            [
+                F.pad(
+                    grid,
+                    (0, 0, 0, width - grid.shape[1], 0, height - grid.shape[0]),
+                    value=padding_value,
+                )
+                for grid in self.to_list()
+            ]
         )
-        rows, cols = self.grid_indices.unbind(dim=-1)
-        values = self.x.new_full((batch, height, width, self.x.shape[-1]), padding_value)
-        values[owners, rows, cols] = self.x
-        return values
 
     def to_list(self) -> list[Float[Tensor, "height width d"]]:
-        """Return rectangular views without a padded canvas; eager-only."""
-        shapes = self.spatial_shapes.tolist()
+        """Return shape-derived rectangular views without reading device metadata."""
+        shapes = self.grid_shapes
         lengths = [height * width for height, width in shapes]
         values = self.x.split(lengths, dim=0)
         return [
