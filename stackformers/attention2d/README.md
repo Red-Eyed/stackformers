@@ -67,11 +67,15 @@ structurally in a separate file and inject it. Position and query policies accep
 complete packed windows. Stateful collaborators must be modules so device moves,
 optimizers, and checkpoints include their state.
 
-Geometry signatures record policy identity, revision, and topology. Save the model
-construction recipe alongside weights. Automatic normalization, spatial source
-masks, and the separate dense spatial API have been removed. This changes border
-attention and checkpoint recipes. Normalization and centroid signatures reflect
-complete-window semantics.
+Built-in position and query policies are ordinary modules. Save their construction
+recipe alongside weights; there is no custom checkpoint-policy signature or loading
+hook. For older checkpoints, remove `_geometry_signature` entries before loading
+and explicitly reconstruct the original policies. Learned parameter names remain
+unchanged. `CentroidQueryPositions` and its arithmetic live together in
+`query_anchors.py`; coordinate policies own their accumulation-precision helper.
+
+Automatic normalization, spatial source masks, and the separate dense spatial API
+have been removed. Zero alignment slots participate in boundary attention.
 
 ## ONNX export
 

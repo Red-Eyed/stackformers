@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn as nn
 from einops import rearrange, repeat
 
-from stackformers.attention2d.geometry_precision import accumulation_positions
+from stackformers.attention2d.coordinates import accumulation_positions
+from stackformers.attention2d.windows import validate_window
 from stackformers.sequence import PackedTensor
 
 if TYPE_CHECKING:
@@ -59,3 +61,24 @@ def packed_queries(
     values = repeat(features, "n d -> (b n) d", b=batch)
     boundaries = torch.arange(batch + 1, device=context.x.device) * count
     return PackedTensor(values, boundaries, count, rearrange(anchors, "b n c -> (b n) c"))
+
+
+class CentroidQueryPositions(nn.Module):
+    """Use integer regions to anchor queries while retaining whole-window attention."""
+
+    regions: Int[Tensor, "s"]
+
+    def __init__(self, window: tuple[int, int], output: tuple[int, int]) -> None:
+        """Bind one output-region index per source slot as a registered module buffer."""
+        validate_window(window)
+        validate_window(output)
+        super().__init__()
+        self.register_buffer("regions", query_regions(window, output), persistent=False)
+
+    def packed(
+        self,
+        context: PackedTensor,
+        features: Float[Tensor, "n d"],
+    ) -> PackedTensor:
+        """Emit one complete query tile for every aligned packed source window."""
+        return packed_queries(context, features, self.regions)

@@ -951,3 +951,19 @@ Alternating paired CPU benchmarks against 51a8211 show no material encoder speed
 float32, batch one. Self-attention is unchanged (9.89 to 9.92 ms), while pooling
 improves 6.45 to 6.22 ms. GPU performance remains unmeasured. The design and export
 simplifications are established; a broad performance improvement is not.
+
+
+## Consolidate spatial policies
+
+Version 6.0.0rc5 removes three wrapper/helper files: the geometry checkpoint base,
+the separate centroid policy wrapper, and the precision helper module. Coordinate
+policies now own precision selection, and query_anchors owns both centroid policy
+and arithmetic. The strategy names exported by the package remain unchanged;
+normalization and centroid formulas are unchanged. Position and query strategies
+are ordinary nn.Modules without a custom checkpoint identity protocol.
+
+Older state dictionaries require removal of _geometry_signature entries and an
+explicit construction recipe. No learned weights or attention backend code change.
+
+Validation for the policy consolidation: 372 targeted spatial and public API tests
+pass, including the 64-case ONNX Runtime matrix. Formatting, lint, and types pass.

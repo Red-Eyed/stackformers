@@ -10,8 +10,8 @@ from stackformers.attention import (
     build_cross_attn,
     build_self_attn,
 )
-from stackformers.attention2d.centroid_queries import CentroidQueryPositions
 from stackformers.attention2d.coordinates import AbsolutePositions
+from stackformers.attention2d.query_anchors import CentroidQueryPositions
 from stackformers.positional import RoPENDConfig, RotaryEmbeddingND
 
 if TYPE_CHECKING:

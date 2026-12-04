@@ -5,24 +5,28 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn as nn
 from einops import rearrange
 
-from stackformers.attention2d._geometry_module import GeometryModule
-from stackformers.attention2d.geometry_precision import accumulation_positions
 from stackformers.attention2d.windows import validate_window
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from jaxtyping import Float
+    from torch import Tensor
+
     from stackformers.sequence import PackedTensor
 
 
-class AbsolutePositions(GeometryModule):
-    """Pass supplied absolute positions through unchanged."""
+def accumulation_positions(positions: Float[Tensor, "... c"]) -> Float[Tensor, "... c"]:
+    """Promote half precision while retaining supplied float64 coordinate information."""
+    dtype = torch.float64 if positions.dtype == torch.float64 else torch.float32
+    return positions.to(dtype=dtype)
 
-    def __init__(self) -> None:
-        """Version the identity position policy for checkpoint loading."""
-        super().__init__(1, 1, ())
+
+class AbsolutePositions(nn.Module):
+    """Pass supplied absolute positions through unchanged."""
 
     def packed(
         self, context: PackedTensor
@@ -36,13 +40,13 @@ def _absolute_packed(queries: PackedTensor) -> PackedTensor:
     return queries
 
 
-class NormalizedWindowCoordinates(GeometryModule):
+class NormalizedWindowCoordinates(nn.Module):
     """Optionally center complete windows and scale by mean adjacent-axis spacing."""
 
     def __init__(self, window: tuple[int, int]) -> None:
         """Bind the rectangular window topology independently of supplied positions."""
         validate_window(window)
-        super().__init__(2, 2, window)
+        super().__init__()
         self.window = window
 
     def packed(

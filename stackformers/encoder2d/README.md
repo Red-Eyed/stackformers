@@ -52,7 +52,7 @@ final normalization.
 To extend the encoder, inject another spatial transform or compose another
 existing 1D encoder inside a window stage. Each transform must return consistent
 packed features, absolute positions, extents, and topology. Save the construction
-recipe alongside weights; geometry signatures do not reconstruct an architecture.
+recipe alongside weights; state dictionaries do not reconstruct an architecture.
 
 ## Compatibility and measurement
 

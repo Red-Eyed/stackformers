@@ -1,6 +1,5 @@
 """Resolution transitions, module registration, and record-preserving final normalization."""
 
-import pytest
 import torch
 from torch import nn
 
@@ -23,7 +22,7 @@ def test_module_registration(encoder: Encoder2d) -> None:
     assert "layer_1.queries" in names
     assert "final_norm.weight" in names
     state = encoder.state_dict()
-    assert "layer_1.query_positions._geometry_signature" in state
+    assert "layer_1.query_positions.regions" in dict(encoder.named_buffers())
     encoder.load_state_dict(state)
 
 
@@ -54,13 +53,3 @@ def test_stateless_stage_is_replaceable(source: PackedTensor2d) -> None:
     encoder.set_submodule("layer_0", nn.Identity())
     replaced = encoder(input)
     torch.testing.assert_close(replaced.x, source.x)
-
-
-def test_checkpoint_geometry_mismatch(encoder: Encoder2d) -> None:
-    """A changed built-in geometry revision must not silently load the same learned weights."""
-    state = encoder.state_dict()
-    key = "layer_1.query_positions._geometry_signature"
-    state[key] = state[key].clone()
-    state[key][1] += 1
-    with pytest.raises(RuntimeError, match="geometry differs"):
-        encoder.load_state_dict(state)

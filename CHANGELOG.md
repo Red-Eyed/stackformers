@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc5]
+
+### Backwards Incompatible Changes
+
+- Remove custom geometry-policy signature buffers and checkpoint hooks. Built-in
+  position and query policies are ordinary modules. When loading an older state
+  dictionary, remove its `_geometry_signature` entries and reconstruct the original
+  policies explicitly; learned parameter names and tensor shapes are unchanged.
+- Move `CentroidQueryPositions` into `attention2d.query_anchors` and the position
+  precision helper into `attention2d.coordinates`. Root package imports remain the
+  same; update imports that referenced the retired internal modules.
+
+### Improvements
+
+- Remove three spatial wrapper/helper modules while preserving coordinate and
+  centroid arithmetic, packed execution, and the existing attention backend.
+
 ## [6.0.0rc4]
 
 ### Backwards Incompatible Changes
