@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc3]
+
+### Backwards Incompatible Changes
+
+- Make 2D attention and encoders packed-only. Replace `PaddedTensor2d` construction
+  with `PackedTensor2d.from_list(...)`; spatial layers accept and return packed records.
+  Remove spatial `masks=` arguments and support for excluded interior slots.
+- Return a raw dense feature tensor from `PackedTensor2d.to_padded()`, rather than a
+  spatial record. Use the packed record for positions and shape metadata. Remove the
+  separate dense spatial ONNX path; packed dynamic ONNX export remains unverified.
+- Include zero alignment slots in attention and pooling centroids instead of masking
+  them out. This changes results at partially filled window boundaries.
+- Rename `PhysicalCoordinates` to `AbsolutePositions` and pass `abs_positions` through
+  by default. Select `NormalizedWindowCoordinates` explicitly to normalize complete
+  windows. Updated normalization and centroid checkpoint signatures require an
+  explicit migration for older geometry policies.
+- Simplify injected geometry protocols to packed inputs: implement
+  `WindowCoordinates.packed(context)` and `QueryPositions.packed(context, features)`
+  without source-slot arguments or dense methods.
+
+### Improvements
+
+- Prepare aligned windows by direct scatter and restore their layout without sorting.
+  Compute query centroids with indexed reductions instead of token-by-query expansion.
+- Remove spatial masking copies from encoder normalization and feed-forward adapters.
+  Preserve the existing 1D attention backend and its variable-length kernel dispatch.
+
 ## [6.0.0rc2]
 
 ### Bug Fixes
