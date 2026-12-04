@@ -22,6 +22,7 @@ from stackformers import (
     build_pos_encoding,
     build_self_attn,
 )
+from stackformers.attention2d import sequence, windows
 from stackformers.encoder2d import window_stage
 
 if TYPE_CHECKING:
@@ -121,3 +122,22 @@ def test_rejects_encoder_shape_change(source: PackedTensor2d) -> None:
     input = source
     with pytest.raises(ValueError, match="preserve token count and channel width"):
         stage(input)
+
+
+def test_prepared_stage_does_not_repack(
+    stage: WindowEncoderStage2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All injected blocks share prepared buffers without invoking packing or unpacking."""
+    prepared = source.align((2, 3))
+
+    def reject_conversion(*args: object, **kwargs: object) -> Tensor:
+        """Fail if a stage attempts to change the existing rectangular storage order."""
+        pytest.fail("stage converted prepared window storage")
+
+    for module in (sequence, windows):
+        monkeypatch.setattr(module, "pack_grid", reject_conversion)
+        monkeypatch.setattr(module, "unpack_grid", reject_conversion)
+    output = stage(prepared)
+    assert output.window_size == prepared.window_size
+    assert output.abs_positions is prepared.abs_positions
+    assert output.grid_indices is prepared.grid_indices

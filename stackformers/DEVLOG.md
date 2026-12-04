@@ -992,3 +992,40 @@ ordinary compilation as well. Formatting, lint, and Pyrefly pass.
 Window membership and pooled placement differ from rc5, so old latency comparisons
 are not numerical-equivalence evidence for this change. CUDA kernel latency and
 model quality remain unmeasured on this Mac.
+
+
+## Rectangular windows with reusable packed storage
+
+Version 6.0.0rc7 corrects window membership after the diagram exposed the distinction
+between rectangular spatial tiles and consecutive row-major chunks. A 4x4 window
+on an 8x8 sample must use four adjacent columns from each of four adjacent rows.
+Permutation equivariance permits reordering within a window; it does not preserve
+behavior when window membership changes.
+
+Constructors with alignment and the align helper now prepare contiguous rectangular
+windows and retain their window_size in the spatial record. Features, arbitrary
+positions, and integer topology follow the same order. For matching prepared storage,
+partitioning creates native cumulative lengths while borrowing both tensor objects.
+Self-attention retains that layout. Pooling attaches query-tile layout metadata to
+existing output and position buffers without moving them. Input layouts with another
+window shape require preparation; dense conversions can also move data.
+
+The batch diagrams show two samples becoming eight attention sequences by changing
+sample boundaries [0,64,128] to window boundaries [0,16,32,48,64,80,96,112,128].
+Indexed-token checks now verify actual rectangular slices and sample isolation,
+rather than only pointer identity or agreement with a row-major chunk reference.
+Window shape changes are covered even for equal-area rectangles. Encoder regression
+checks reject feature packing or spatial unpacking on matching prepared inputs.
+
+Initial packing is separate from the metadata-only path. A different shape after
+pooling may require repacking before the next encoder stage. Existing attention
+backend files and their kernel dispatch remain unchanged. CUDA latency and model
+quality remain unmeasured; this change establishes geometry and storage contracts.
+
+Validation covers 599 distinct targeted spatial and public API cases across the
+main run and the added prepared-encoder checks. The 256-case ONNX Runtime matrix
+covers static/dynamic dimensions, one/two samples, row-major/prepared storage, all
+four spatial compositions, and opsets 18–25. On the indexed two-sample example,
+feature and position tensor identity is preserved, and partition profiling contains
+only arange, empty, and resize_ for boundary allocation. The local proof is saved in
+work_dir/rc7_partition_proof.json. These checks do not establish GPU throughput.

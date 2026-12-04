@@ -6,10 +6,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 import torch.nn.functional as F
-from einops import rearrange
 from torch import Tensor
 
-from stackformers.attention2d.windows import validate_window
+from stackformers.attention2d.windows import pack_grid, unpack_grid, validate_window
 from stackformers.sequence import lengths_to_cu_seqlens
 
 if TYPE_CHECKING:
@@ -87,6 +86,7 @@ class PackedTensor2d(NamedTuple):
     Every slot inside a grid's extent is stored. Positions may be nonuniform.
     ``max_spatial_shape`` bounds dense conversion without reading device metadata.
     ``grid_shapes`` retains the known grid dimensions for reshape and export.
+    ``window_size`` records the rectangular storage order; (1, 1) is row-major.
     Factories keep it consistent with tensor metadata. Direct construction trusts
     metadata. Conversions retain autograd history.
     """
@@ -98,6 +98,7 @@ class PackedTensor2d(NamedTuple):
     grid_indices: Int[Tensor, "nt 2"]
     abs_positions: Float[Tensor, "nt 2"]
     grid_shapes: tuple[tuple[int, int], ...]
+    window_size: tuple[int, int] = (1, 1)
 
     @classmethod
     def from_list(
@@ -107,31 +108,45 @@ class PackedTensor2d(NamedTuple):
         abs_positions: Sequence[Float[Tensor, "height width 2"]] | None = None,
         alignment: int | tuple[int, int] = 1,
     ) -> PackedTensor2d:
-        """Concatenate rectangular grids without a shared padded spatial canvas."""
+        """Zero-align and pack rectangular windows using the requested alignment shape."""
         _validate_grids(grids)
         window = _alignment(alignment)
         aligned_positions = [
             _align_grid(position, window) for position in _positions(grids, abs_positions)
         ]
         grids = [_align_grid(grid, window) for grid in grids]
-        points = [rearrange(position, "y x c -> (y x) c") for position in aligned_positions]
+        points = [pack_grid(position, window) for position in aligned_positions]
         positions = points[0] if len(points) == 1 else torch.cat(points)
-        shapes = torch.tensor(
-            [grid.shape[:2] for grid in grids], device=grids[0].device, dtype=torch.int64
-        )
-        flattened = [rearrange(grid, "y x d -> (y x) d") for grid in grids]
+        flattened = [pack_grid(grid, window) for grid in grids]
         values = flattened[0] if len(flattened) == 1 else torch.cat(flattened)
-        indices = torch.cat([_grid_indices(grid) for grid in grids])
+        shapes = tuple((grid.shape[0], grid.shape[1]) for grid in grids)
+        return cls._from_flat(values, positions, shapes, window)
+
+    @classmethod
+    def _from_flat(
+        cls,
+        values: Float[Tensor, "nt d"],
+        positions: Float[Tensor, "nt 2"],
+        grid_shapes: tuple[tuple[int, int], ...],
+        window: tuple[int, int],
+    ) -> PackedTensor2d:
+        """Attach consistent layout metadata to trusted buffers without copying their values."""
+        shapes = torch.tensor(grid_shapes, device=values.device, dtype=torch.int64)
+        indices = [
+            pack_grid(_grid_indices(height, width, values.device), window)
+            for height, width in grid_shapes
+        ]
         counts = shapes.prod(dim=1)
-        maximum = (max(grid.shape[0] for grid in grids), max(grid.shape[1] for grid in grids))
+        maximum = (max(shape[0] for shape in grid_shapes), max(shape[1] for shape in grid_shapes))
         return cls(
             values,
             lengths_to_cu_seqlens(counts),
             maximum,
             shapes,
-            indices,
+            indices[0] if len(indices) == 1 else torch.cat(indices),
             positions,
-            tuple((grid.shape[0], grid.shape[1]) for grid in grids),
+            grid_shapes,
+            window,
         )
 
     @classmethod
@@ -147,11 +162,9 @@ class PackedTensor2d(NamedTuple):
         return cls.from_list(list(x.unbind(0)), abs_positions=positions, alignment=alignment)
 
     def align(self, n: int | tuple[int, int]) -> PackedTensor2d:
-        """Zero-align grid axes and positions; already aligned records borrow storage unchanged."""
+        """Pad and pack rectangular windows; borrow matching prepared storage unchanged."""
         window = _alignment(n)
-        if not torch.compiler.is_compiling() and all(
-            height % window[0] == 0 and width % window[1] == 0 for height, width in self.grid_shapes
-        ):
+        if window == self.window_size:
             return self
         return self.from_list(
             self.to_list(),
@@ -169,6 +182,7 @@ class PackedTensor2d(NamedTuple):
             self.grid_indices,
             self.abs_positions,
             self.grid_shapes,
+            self.window_size,
         )
 
     def to_packed(self) -> PackedTensor2d:
@@ -190,17 +204,17 @@ class PackedTensor2d(NamedTuple):
         )
 
     def to_list(self) -> list[Float[Tensor, "height width d"]]:
-        """Return shape-derived rectangular views without reading device metadata."""
+        """Restore rectangular grids from known window order without device metadata reads."""
         shapes = self.grid_shapes
         lengths = [height * width for height, width in shapes]
         values = self.x.split(lengths, dim=0)
         return [
-            value.reshape(height, width, self.x.shape[-1])
-            for value, (height, width) in zip(values, shapes, strict=True)
+            unpack_grid(value, shape, self.window_size)
+            for value, shape in zip(values, shapes, strict=True)
         ]
 
 
-def _grid_indices(grid: Float[Tensor, "height width d"]) -> Int[Tensor, "tokens 2"]:
+def _grid_indices(height: int, width: int, device: torch.device) -> Int[Tensor, "height width 2"]:
     """Enumerate integer row-major topology independently of absolute coordinates."""
-    local = torch.arange(grid.shape[0] * grid.shape[1], device=grid.device)
-    return torch.stack((local // grid.shape[1], local % grid.shape[1]), dim=-1)
+    local = torch.arange(height * width, device=device).reshape(height, width)
+    return torch.stack((local // width, local % width), dim=-1)

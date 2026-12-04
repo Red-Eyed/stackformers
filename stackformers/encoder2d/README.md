@@ -35,10 +35,17 @@ The injected 1D encoder must preserve feature width, token count, and window
 boundaries. A shape change is rejected before reassembly. Windows are zero-aligned;
 added slots participate in attention. Preparation and its inverse are local to each
 forward call; no persistent topology or autograd cache is introduced.
-Each window is a contiguous chunk of stored tokens. On already aligned records,
-partitioning creates cumulative lengths and borrows features and positions unchanged.
-Use constructor `alignment=` or `PackedTensor2d.align(...)` to prepare reusable
-aligned storage before running multiple stages.
+Each window is an actual rectangular spatial tile stored contiguously. When the
+input's stored `window_size` matches the stage, partitioning only creates cumulative
+lengths and borrows features and positions unchanged. All blocks in the stage reuse
+that layout. Constructor `alignment=` or `PackedTensor2d.align(...)` prepares reusable
+window-order storage outside the encoder. Matching prepared residual blocks,
+pooling, and final normalization do not repack feature or position buffers.
+
+An unprepared input or a different window shape triggers packing in the preparation
+helper. Pooling stores its output in query-tile order; a following stage with a
+different window shape may need repacking. `Encoder2d` itself only invokes its stages
+and final norm. It does not independently pack, unpack, or reorder tokens.
 
 ## Tokenwise operations and registration
 

@@ -1,10 +1,11 @@
-"""Expose contiguous packed chunks as attention sequences without changing token order."""
+"""Store rectangular windows contiguously and expose them through packed sequence boundaries."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
 import torch
+from einops import rearrange
 from torch import Tensor
 
 from stackformers.sequence import PackedTensor
@@ -12,7 +13,7 @@ from stackformers.sequence import PackedTensor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from jaxtyping import Int
+    from jaxtyping import Int, Shaped
 
     from stackformers.attention2d.sequence import PackedTensor2d
 
@@ -26,7 +27,7 @@ def sequence_boundaries(count: int, length: int, device: torch.device) -> Int[Te
     """Create native int32 boundaries, using int64 for the ONNX compatibility path."""
     # The installed ONNX repeat_interleave lowering mixes Range types for int32 counts.
     dtype = torch.int64 if _is_exporting() else torch.int32
-    return torch.arange(count + 1, device=device, dtype=dtype) * length
+    return torch.arange(0, (count + 1) * length, length, device=device, dtype=dtype)
 
 
 class PackedWindows(NamedTuple):
@@ -44,13 +45,36 @@ def validate_window(window: tuple[int, int]) -> None:
         raise ValueError("window sizes must contain two positive integers")
 
 
+def pack_grid(
+    grid: Shaped[Tensor, "height width d"], window: tuple[int, int]
+) -> Shaped[Tensor, "nt d"]:
+    """Place complete rectangular windows consecutively, preserving slots within each window."""
+    return rearrange(
+        grid, "(rows wh) (cols ww) d -> (rows cols wh ww) d", wh=window[0], ww=window[1]
+    )
+
+
+def unpack_grid(
+    values: Shaped[Tensor, "nt d"], shape: tuple[int, int], window: tuple[int, int]
+) -> Shaped[Tensor, "height width d"]:
+    """Restore a grid from its declared window order, including during shape capture."""
+    return rearrange(
+        values,
+        "(rows cols wh ww) d -> (rows wh) (cols ww) d",
+        rows=shape[0] // window[0],
+        cols=shape[1] // window[1],
+        wh=window[0],
+        ww=window[1],
+    )
+
+
 def partition_windows(
     input: PackedTensor2d, window: tuple[int, int], output_window: tuple[int, int], *, crop: bool
 ) -> PackedWindows:
-    """Describe contiguous aligned chunks using the native packed attention contract.
+    """Expose rectangular windows using the native packed attention contract.
 
-    This groups consecutive stored tokens, not rectangular grid tiles. Data and
-    positions borrow aligned storage; only cumulative sequence lengths are created.
+    Matching prepared window storage is borrowed unchanged. Other layouts are
+    aligned and packed once before boundaries can describe contiguous windows.
     """
     aligned = input.align(window)
     area = window[0] * window[1]
@@ -63,26 +87,24 @@ def partition_windows(
     lengths = [height * width for height, width in output_shapes]
 
     def merge(output: PackedTensor) -> PackedTensor2d:
-        """Restore grid views or crop alignment slots without permuting corresponding tokens."""
+        """Retain prepared storage or restore the input layout and crop temporary padding."""
         if crop and aligned is input:
             return input.with_features(output.x)
+        if not crop:
+            return type(input)._from_flat(
+                output.x, output.abs_positions, output_shapes, output_window
+            )
         chunks = output.x.split(lengths, dim=0)
         grids = [
-            chunk.reshape(height, width, output.x.shape[-1])
-            for chunk, (height, width) in zip(chunks, output_shapes, strict=True)
+            unpack_grid(chunk, shape, output_window)
+            for chunk, shape in zip(chunks, output_shapes, strict=True)
         ]
-        if crop:
-            cropped = [
-                grid.narrow(0, 0, height).narrow(1, 0, width).flatten(0, 1)
-                for grid, (height, width) in zip(grids, input.grid_shapes, strict=True)
-            ]
-            values = cropped[0] if len(cropped) == 1 else torch.cat(cropped)
-            return input.with_features(values)
-        chunks = output.abs_positions.split(lengths, dim=0)
-        positions = [
-            chunk.reshape(height, width, 2)
-            for chunk, (height, width) in zip(chunks, output_shapes, strict=True)
+        cropped = [
+            grid.narrow(0, 0, height).narrow(1, 0, width)
+            for grid, (height, width) in zip(grids, input.grid_shapes, strict=True)
         ]
-        return input.from_list(grids, abs_positions=positions)
+        packed = [pack_grid(grid, input.window_size) for grid in cropped]
+        values = packed[0] if len(packed) == 1 else torch.cat(packed)
+        return input.with_features(values)
 
     return PackedWindows(tokens, merge)

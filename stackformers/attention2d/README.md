@@ -17,40 +17,51 @@ output = pooling(attention(source))
 
 Every input sample is a complete rectangle. `PackedTensor2d` concatenates features
 and absolute positions with known `grid_shapes`, per-sample `cu_seqlens`,
-`spatial_shapes`, integer `grid_indices`, and `max_spatial_shape`. Supplied `abs_positions` can be nonuniform;
-consecutive tokens in storage determine window membership. Omitted positions default to
+`spatial_shapes`, integer `grid_indices`, and `max_spatial_shape`. `window_size`
+records its rectangular storage order; `(1,1)` is ordinary row-major storage.
+Supplied `abs_positions` can be nonuniform. Logical grid rows and columns determine
+window membership independently of position values. Omitted positions default to
 regular row/column coordinates. Constructors validate external inputs; direct
-record construction trusts metadata.
+record construction trusts metadata, including storage order.
 
 Preparation zero-aligns each rectangle to complete windows, like convolution
 padding. Synthetic feature and position slots are zero and participate in
 attention. There are no spatial masks, excluded slots, neighbor searches, or sorts.
-`source.align(n)` rounds both grid axes up to multiples of `n`; a tuple selects
-independent axis multiples. Both constructors accept the same `alignment=` option.
-Already aligned records are returned unchanged. Align once during construction to
-reuse that storage across stages with matching alignment.
+`source.align(n)` rounds both grid axes up to multiples of `n` and packs each `n×n`
+window contiguously; a tuple selects rectangular window dimensions. Both
+constructors accept the same `alignment=` option. Features, positions, and integer
+grid indices follow the same window order. Matching prepared records are returned
+unchanged. The default alignment of one retains row-major storage.
 
 Partitioning returns an existing 1D `PackedTensor` and a bound merge operation.
-Each sequence contains `wh*ww` consecutive stored tokens, regardless of rectangular
-tile membership. Features and positions borrow aligned storage without permutation,
-gathering, or sorting. Device-side int32 boundaries are arithmetic multiples of
-the sequence length, matching native `varlen_attn`. For example, an aligned 8×8 grid
-with a 4×4 window has four consecutive 16-token chunks, each spanning two full rows.
-Changing window size changes boundaries without rearranging storage.
+Each sequence contains the `wh*ww` tokens of an actual rectangular tile. For matching
+prepared storage, partitioning borrows the exact feature and position tensors and
+creates device-side int32 boundaries, matching native `varlen_attn`. For example,
+two 8×8 samples prepared for 4×4 windows use sample boundaries `[0,64,128]` and
+attention boundaries `[0,16,32,48,64,80,96,112,128]` over the same buffers.
+
+Initial packing may move data. Changing the window shape may require repacking,
+even when the new window has the same area. Layers automatically prepare other
+layouts; use constructor `alignment=` or call `align(...)` once before repeated
+matching-window layers to keep that preparation outside their execution.
 
 The bound inverse restores each grid without discovering its topology from device
-tensors. Self-attention crops padding when needed. Pooling places consecutive query
-outputs into the output grid in storage order.
+tensors. Self-attention retains matching prepared storage; for other inputs it
+restores the original storage order and crops temporary padding. Pooling retains
+attention output and query-position buffers directly, recording the output tile's
+window order without a spatial rearrangement.
 The pooled extent is `ceil(H/wh)*oh` by `ceil(W/ww)*ow`.
 
-`to_list()` returns rectangular feature views. `to_padded()` is an optional output
+`to_list()` restores rectangular feature grids; undoing window order may copy.
+`to_padded()` is an optional output
 adapter returning a raw dense feature tensor, never a separate spatial record or
 an execution path. Spatial layers accept and return `PackedTensor2d` only.
 Conversions retain gradients. `to_list()` uses known `grid_shapes` without reading
 device values. `PackedTensor2d.from_tensor(data, abs_positions=positions)` packs
 `[b,H,W,d]` data and `[b,H,W,2]` supplied positions. Shapes are retained from tensor
 dimensions, independently of position values. Direct record construction now also
-requires the `grid_shapes` tuple; prefer the factories to keep metadata consistent.
+requires consistent `grid_shapes` and `window_size`; prefer the factories to keep
+metadata consistent. Omitting `window_size` in direct construction means row-major.
 
 ## Positions and queries
 
@@ -66,7 +77,7 @@ position scales. Injected attention owns its encoding; do not supply both.
 The existing default RoPEND does not differentiate through rotary positions.
 
 Pooling repeats learned query features per window. `CentroidQueryPositions`
-views each contiguous chunk as `[wh,ww]` and assigns its slots to output regions
+views each rectangular window as `[wh,ww]` and assigns its slots to output regions
 using `floor(row*oh/wh)` and
 `floor(col*ow/ww)`. Indexed reductions compute region centroids, including zero
 alignment positions. Regions with no assigned source slots use the whole-window

@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc7]
+
+### Backwards Incompatible Changes
+
+- Restore actual rectangular `window_size=(height,width)` membership. This changes
+  attention groups and pooled placement from rc6's consecutive row-major chunks.
+- Make constructor `alignment=` and `PackedTensor2d.align(...)` prepare rectangular
+  window-order storage as well as zero padding. `PackedTensor2d.window_size` records
+  this order; direct construction defaults to `(1,1)` for row-major storage.
+  Use the factories for consistent feature, position, and integer-grid ordering.
+
+### Improvements
+
+- Partition matching prepared storage by creating cumulative sequence lengths and
+  borrowing the exact feature and position tensors. Self-attention retains the
+  prepared output order; pooling attaches output-window metadata without copying
+  attention output or query-position buffers.
+- Pack other layouts during preparation and restore the original layout for
+  self-attention. Window-shape changes may require repacking; initial construction
+  and dense output conversion are separate from metadata-only partitioning.
+- Show batch, sample, window, and pixel grouping in both spatial diagrams, including
+  the shared buffers and sample/window cumulative sequence boundaries.
+- Verify rectangular membership, storage identity, compiled preparation, and encoder
+  execution without feature repacking. Extend ONNX Runtime checks to prepared and
+  row-major inputs with one or two samples at opsets 18–25.
+
 ## [6.0.0rc6]
 
 ### Backwards Incompatible Changes

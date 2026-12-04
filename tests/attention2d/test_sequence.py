@@ -110,3 +110,17 @@ def test_invalid_alignment(spatial_input: Float[Tensor, "b height width d"], inv
         PackedTensor2d.from_list(list(spatial_input.unbind()), alignment=invalid)
     with pytest.raises(ValueError):
         PackedTensor2d.from_tensor(spatial_input).align(invalid)
+
+
+def test_change_window_shape(grids: list[Float[Tensor, "height width d"]]) -> None:
+    """Equal-area window shapes still repack the correct spatial members and retain grid values."""
+    source = PackedTensor2d.from_list(grids, alignment=(2, 6))
+    changed = source.align((3, 4))
+    assert source.window_size == (2, 6)
+    assert changed.window_size == (3, 4)
+    assert changed.x is not source.x
+    for original, actual in zip(source.to_list(), changed.to_list(), strict=True):
+        height, width = original.shape[:2]
+        expected = torch.nn.functional.pad(original, (0, 0, 0, (-width) % 4, 0, (-height) % 3))
+        torch.testing.assert_close(actual, expected)
+    assert changed.align((3, 4)) is changed

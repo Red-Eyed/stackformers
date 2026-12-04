@@ -1,9 +1,12 @@
 """Resolution transitions, module registration, and record-preserving final normalization."""
 
+import pytest
 import torch
-from torch import nn
+from jaxtyping import Shaped
+from torch import Tensor, nn
 
 from stackformers import Encoder2d, PackedTensor2d
+from stackformers.attention2d import sequence, windows
 
 
 def test_stage_composition(encoder: Encoder2d, source: PackedTensor2d) -> None:
@@ -53,3 +56,30 @@ def test_stateless_stage_is_replaceable(source: PackedTensor2d) -> None:
     encoder.set_submodule("layer_0", nn.Identity())
     replaced = encoder(input)
     torch.testing.assert_close(replaced.x, source.x)
+
+
+def test_prepared_encoder_does_not_repack(
+    encoder: Encoder2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Residual blocks, pooling, and final norm retain prepared feature order."""
+    prepared = source.align((2, 3))
+    pack = windows.pack_grid
+
+    def check_metadata_only(
+        grid: Shaped[Tensor, "height width d"], window: tuple[int, int]
+    ) -> Shaped[Tensor, "nt d"]:
+        """Allow new integer topology metadata while rejecting feature or position repacking."""
+        assert not grid.is_floating_point(), "encoder repacked feature or position storage"
+        return pack(grid, window)
+
+    def reject_unpack(*args: object, **kwargs: object) -> Tensor:
+        """Reject conversion back into spatial grids during prepared encoder execution."""
+        pytest.fail("encoder unpacked prepared storage")
+
+    monkeypatch.setattr(sequence, "pack_grid", check_metadata_only)
+    monkeypatch.setattr(windows, "pack_grid", check_metadata_only)
+    monkeypatch.setattr(sequence, "unpack_grid", reject_unpack)
+    monkeypatch.setattr(windows, "unpack_grid", reject_unpack)
+    output = encoder(prepared)
+    assert output.window_size == (1, 2)
+    assert output.grid_shapes == ((3, 6), (3, 6))
