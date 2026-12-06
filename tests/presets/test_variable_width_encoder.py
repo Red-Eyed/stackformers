@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 import pytest
 import torch
@@ -45,14 +45,11 @@ from stackformers.layers import (
     TransformerLayer,
     TransformerLayerBase,
 )
-from stackformers.sequence import (
-    PackedInput,
-    PaddedInput,
-    make_packed_input,
-    make_padded_input,
-    padded_to_packed,
-)
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_packed_input, make_padded_input
+
+if TYPE_CHECKING:
+    from stackformers.sequence import PackedTensor, PaddedTensor
 
 B, N, D_IN, D_OUT = 2, 8, 192, 384
 NT = 10
@@ -106,7 +103,7 @@ def _config_with_feed_forward(
 
 
 @pytest.fixture
-def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     """Build a padded sequence whose width matches the preset's first block."""
     device, dtype = device_dtype
     x = torch.randn(B, N, D_IN, device=device, dtype=dtype)
@@ -115,7 +112,7 @@ def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
+def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor:
     """Build a packed sequence on devices supported by variable-length attention."""
     device, dtype = device_dtype
     if device.type != "cuda" or dtype not in (torch.float16, torch.bfloat16):
@@ -133,7 +130,7 @@ def config() -> VariableWidthTransformerEncoderConfig:
 
 def test_padded_output_uses_final_width(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
     config: VariableWidthTransformerEncoderConfig,
 ) -> None:
     """Padded leading dimensions survive while the feature width follows the schedule."""
@@ -147,7 +144,7 @@ def test_padded_output_uses_final_width(
 
 def test_packed_output_uses_final_width(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
     config: VariableWidthTransformerEncoderConfig,
 ) -> None:
     """Packed token layout survives while the feature width follows the schedule."""
@@ -262,7 +259,7 @@ def test_explicit_heads_allow_independent_projection_widths(
         assert projection.out_features == count * 4
     x = torch.linspace(-1.0, 1.0, 20).reshape(1, 2, 10).requires_grad_()
     padded = make_padded_input(x, torch.ones(1, 2, dtype=torch.bool))
-    output = encoder(padded_to_packed(padded) if packed else padded)
+    output = encoder(padded.to_packed() if packed else padded)
     assert output.shape == ((2, 14) if packed else (1, 2, 14))
     assert torch.isfinite(output).all()
     output.square().mean().backward()
@@ -284,7 +281,7 @@ def test_explicit_inferred_heads_preserve_legacy_calls(packed: bool) -> None:
     explicit_model.load_state_dict(legacy_model.state_dict(), strict=True)
     x = torch.linspace(-1.0, 1.0, 2 * D_IN).reshape(1, 2, D_IN)
     padded = make_padded_input(x, torch.ones(1, 2, dtype=torch.bool))
-    sequence = padded_to_packed(padded) if packed else padded
+    sequence = padded.to_packed() if packed else padded
     torch.testing.assert_close(explicit_model(sequence), legacy_model(sequence), rtol=0, atol=0)
 
 
@@ -582,7 +579,7 @@ def visibility_encoder(
 
 def test_variable_width_encoder_runtime_mask(
     visibility_encoder: VariableWidthTransformerEncoder,
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     """Runtime visibility survives the projection boundaries between stages."""
     allowed = torch.ones(N, N, dtype=torch.bool, device=padded_input.x.device).tril()

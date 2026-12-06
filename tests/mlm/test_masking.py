@@ -3,7 +3,7 @@ from __future__ import annotations
 import torch
 
 from stackformers.mlm.masking import RandomMasking
-from stackformers.sequence import make_packed_input, make_padded_input
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 B, N, D = 4, 64, 16
 NT = 20

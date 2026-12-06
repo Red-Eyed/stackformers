@@ -34,13 +34,14 @@ from stackformers import (
     variable_width_encoder_config,
 )
 from stackformers.feedforward.config import SwiGLUConfig
-from stackformers.sequence import PaddedInput, make_padded_input
 from tests.conftest import atol
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from stackformers.norm.config import NormPlacement
+    from stackformers.sequence import PaddedTensor
 
 PresetConfig: TypeAlias = (
     TransformerEncoderConfig
@@ -152,7 +153,7 @@ def models(
 
 
 @pytest.fixture
-def inputs(device_dtype: tuple[torch.device, torch.dtype]) -> tuple[PaddedInput, PaddedInput]:
+def inputs(device_dtype: tuple[torch.device, torch.dtype]) -> tuple[PaddedTensor, PaddedTensor]:
     """Use independent dynamic query/context lengths on every supported device and dtype."""
     device, dtype = device_dtype
     query = make_padded_input(
@@ -166,7 +167,7 @@ def inputs(device_dtype: tuple[torch.device, torch.dtype]) -> tuple[PaddedInput,
     return query, context
 
 
-def _run(model: Preset, query: PaddedInput, context: PaddedInput) -> Tensor:
+def _run(model: Preset, query: PaddedTensor, context: PaddedTensor) -> Tensor:
     """Apply each preset's existing input contract."""
     match model:
         case TransformerEncoder() | VariableWidthTransformerEncoder():
@@ -182,7 +183,7 @@ def _run(model: Preset, query: PaddedInput, context: PaddedInput) -> Tensor:
 )
 def test_preset_checkpoint_roundtrip(
     models: tuple[Preset, Preset],
-    inputs: tuple[PaddedInput, PaddedInput],
+    inputs: tuple[PaddedTensor, PaddedTensor],
     packed_attention: bool,
     packed_ff: bool,
 ) -> None:

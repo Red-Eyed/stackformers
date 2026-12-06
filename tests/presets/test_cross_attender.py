@@ -20,17 +20,18 @@ from stackformers.presets.cross_attender import (
     CrossAttenderConfig,
     plain_cross_attender_config,
 )
-from stackformers.sequence import PaddedInput, make_padded_input
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.norm.config import NormPlacement
+    from stackformers.sequence import PaddedTensor
 
 B, Nq, S, D, H = 2, 8, 12, 64, 4  # Nq=query len, S=context len
 
 
 @pytest.fixture
-def query_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def query_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, Nq, D, device=device, dtype=dtype)
     mask = torch.ones(B, Nq, dtype=torch.bool, device=device)
@@ -38,7 +39,7 @@ def query_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def context_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def context_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, S, D, device=device, dtype=dtype)
     mask = torch.ones(B, S, dtype=torch.bool, device=device)
@@ -47,8 +48,8 @@ def context_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput
 
 def test_plain_cross_attender_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    query_input: PaddedInput,
-    context_input: PaddedInput,
+    query_input: PaddedTensor,
+    context_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = plain_cross_attender_config(D, H, num_layers=2)

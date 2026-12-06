@@ -17,11 +17,11 @@ import torch
 
 from stackformers.attention import varlen_backend as vb
 from stackformers.result import Err, Ok, Result
-from stackformers.sequence import PackedSequence
+from stackformers.sequence import PackedTensor
 
 NT, H, DH = 5, 2, 8
 
-Packed = tuple[torch.Tensor, torch.Tensor, torch.Tensor, PackedSequence]
+Packed = tuple[torch.Tensor, torch.Tensor, torch.Tensor, PackedTensor]
 
 
 class KernelArguments(TypedDict):
@@ -39,11 +39,16 @@ class KernelArguments(TypedDict):
 
 @pytest.fixture
 def packed() -> Packed:
-    """Two packed sequences (lengths 3 and 2) of (nt, h, d) q/k/v plus their PackedSequence."""
-    seq = PackedSequence(cu_seqlens=torch.tensor([0, 3, 5], dtype=torch.long), max_seqlen=3)
+    """Two packed sequences (lengths 3 and 2) of (nt, h, d) q/k/v plus their PackedTensor."""
     q = torch.randn(NT, H, DH)
     k = torch.randn(NT, H, DH)
     v = torch.randn(NT, H, DH)
+    seq = PackedTensor(
+        x=q.flatten(1),
+        cu_seqlens=torch.tensor([0, 3, 5], dtype=torch.long),
+        max_seqlen=3,
+        abs_positions=torch.tensor([[0.0], [1.0], [2.0], [0.0], [1.0]]),
+    )
     return q, k, v, seq
 
 

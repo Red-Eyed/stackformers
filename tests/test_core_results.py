@@ -33,14 +33,15 @@ from stackformers.presets.variable_width_encoder import (
     variable_width_encoder_config,
 )
 from stackformers.result import Err, Ok
-from stackformers.sequence import PaddedInput, make_padded_input, padded_to_packed
+from stackformers.sequence import PaddedTensor
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.sequence import SequenceInput
 
 
 @pytest.fixture
-def padded_input() -> PaddedInput:
+def padded_input() -> PaddedTensor:
     """Provide native sequence records for joint layout validation."""
     return make_padded_input(torch.zeros(1, 2, 64), torch.ones(1, 2, dtype=torch.bool))
 
@@ -52,9 +53,9 @@ def decoder() -> Decoder:
 
 
 @pytest.mark.parametrize("packed_queries", [False, True])
-def test_layout_failure_is_a_result(padded_input: PaddedInput, packed_queries: bool) -> None:
+def test_layout_failure_is_a_result(padded_input: PaddedTensor, packed_queries: bool) -> None:
     """Both mismatched orders return inspectable errors without raising in the core."""
-    packed = padded_to_packed(padded_input)
+    packed = padded_input.to_packed()
     queries: SequenceInput = packed if packed_queries else padded_input
     context: SequenceInput = padded_input if packed_queries else packed
     outcome = matching_layouts(queries, context)
@@ -64,9 +65,9 @@ def test_layout_failure_is_a_result(padded_input: PaddedInput, packed_queries: b
 
 
 @pytest.mark.parametrize("packed", [False, True])
-def test_layout_success_preserves_native_records(padded_input: PaddedInput, packed: bool) -> None:
+def test_layout_success_preserves_native_records(padded_input: PaddedTensor, packed: bool) -> None:
     """Validation returns the original pair rather than copying tensors or metadata."""
-    sequence: SequenceInput = padded_to_packed(padded_input) if packed else padded_input
+    sequence: SequenceInput = padded_input.to_packed() if packed else padded_input
     outcome = matching_layouts(sequence, sequence)
     assert isinstance(outcome, Ok)
     queries, context = outcome.value

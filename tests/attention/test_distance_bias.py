@@ -12,7 +12,7 @@ from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.config import RoPE2DConfig
 from stackformers.positional.none import NoPosEncoding
 from stackformers.positional.rope2d import RotaryEmbedding2D
-from stackformers.sequence import PaddedInput
+from stackformers.sequence import PaddedTensor
 from tests.conftest import atol
 
 B, N, D, H, DH = 2, 12, 64, 4, 16
@@ -46,24 +46,24 @@ def positions(device: torch.device) -> torch.Tensor:
 
 
 @pytest.fixture
-def nodes(positions: torch.Tensor, device: torch.device) -> PaddedInput:
+def nodes(positions: torch.Tensor, device: torch.device) -> PaddedTensor:
     x = torch.randn(B, N, D, device=device, dtype=torch.float32)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
-    return PaddedInput(x=x, mask=mask, abs_positions=positions)
+    return PaddedTensor(x=x, mask=mask, abs_positions=positions)
 
 
-def test_bias_shape(bias: RelativeDistanceBias, nodes: PaddedInput) -> None:
+def test_bias_shape(bias: RelativeDistanceBias, nodes: PaddedTensor) -> None:
     assert bias(nodes).shape == (B, H, N, N)
 
 
-def test_zero_init_is_a_no_op(config: DistanceBiasConfig, nodes: PaddedInput) -> None:
+def test_zero_init_is_a_no_op(config: DistanceBiasConfig, nodes: PaddedTensor) -> None:
     """Training starts from content-only attention and learns the distance profile."""
     fresh = RelativeDistanceBias(config).to(device=nodes.x.device)
     assert torch.all(fresh(nodes) == 0.0)
 
 
 def test_invariant_to_rotation(
-    bias: RelativeDistanceBias, nodes: PaddedInput, positions: torch.Tensor
+    bias: RelativeDistanceBias, nodes: PaddedTensor, positions: torch.Tensor
 ) -> None:
     """The contract this module exists for — RoPE-2D fails it (see test below)."""
     turned = nodes._replace(abs_positions=rotated(positions, math.pi / 6))
@@ -71,7 +71,7 @@ def test_invariant_to_rotation(
 
 
 def test_invariant_to_translation(
-    bias: RelativeDistanceBias, nodes: PaddedInput, positions: torch.Tensor
+    bias: RelativeDistanceBias, nodes: PaddedTensor, positions: torch.Tensor
 ) -> None:
     shift = torch.tensor([37.0, -12.0], device=positions.device)
     moved = nodes._replace(abs_positions=positions + shift)
@@ -85,7 +85,7 @@ def test_equal_distances_get_equal_bias(bias: RelativeDistanceBias, device: torc
     )
     x = torch.randn(1, 3, D, device=device)
     mask = torch.ones(1, 3, dtype=torch.bool, device=device)
-    out = bias(PaddedInput(x=x, mask=mask, abs_positions=pos))
+    out = bias(PaddedTensor(x=x, mask=mask, abs_positions=pos))
     torch.testing.assert_close(out[:, :, 0, 1], out[:, :, 0, 2], atol=atol(torch.float32), rtol=0)
 
 
@@ -100,7 +100,7 @@ def test_rope2d_is_not_rotation_invariant(positions: torch.Tensor, device: torch
     assert (before - after).abs().mean() > 0.1 * before.abs().mean()
 
 
-def test_gradients_reach_the_profile(bias: RelativeDistanceBias, nodes: PaddedInput) -> None:
+def test_gradients_reach_the_profile(bias: RelativeDistanceBias, nodes: PaddedTensor) -> None:
     bias(nodes).sum().backward()
     grad = bias.to_bias.weight.grad
     assert grad is not None
@@ -109,7 +109,7 @@ def test_gradients_reach_the_profile(bias: RelativeDistanceBias, nodes: PaddedIn
 
 
 def test_self_attention_output_is_rotation_invariant(
-    config: DistanceBiasConfig, nodes: PaddedInput, positions: torch.Tensor, device: torch.device
+    config: DistanceBiasConfig, nodes: PaddedTensor, positions: torch.Tensor, device: torch.device
 ) -> None:
     """End to end: the attention block itself, not just the bias, ignores the global frame."""
     module = RelativeDistanceBias(config).to(device)

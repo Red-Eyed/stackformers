@@ -7,7 +7,7 @@ selected automatically from tensor values, a batch size of one, or evaluation mo
 
 Load an ordinary checkpoint into the ordinary model, then call `sf.to_packed(model)` before
 building wrappers. Alternatively, construct with packed attention/feed-forward configs and
-load a matching packed checkpoint. `PackedInput` describes a sequence layout; it does not
+load a matching packed checkpoint. `PackedTensor` describes a sequence layout; it does not
 select packed projections. Default presets still construct ordinary projections.
 
 Packing retains parameter values, normalization, RoPE, output projections, dtype/device,
@@ -23,7 +23,7 @@ project only Q. Graph structure is verified separately from eager numerical pari
 
 ## Explicit validity
 
-Use `sf.PaddedInput(x, sf.AllValid(), abs_positions)` only when every token is valid. The
+Use `sf.PaddedTensor(x, sf.AllValid(), abs_positions)` only when every token is valid. The
 mask field is required and accepts either a boolean tensor or the explicit `AllValid()`
 marker. There is no `None` mode or omitted-mask default. `SequenceInput` retains just its
 padded and packed layouts. This replaces the prerelease `AllValidInput` record.
@@ -37,7 +37,7 @@ cases. Cross-attention query and context masks are handled independently.
 `AllValid` is stateless and registered as a zero-leaf pytree, so it contributes no graph input.
 `sf.materialize_padding_mask(input)` adapts to consumers requiring a boolean tensor: existing
 tensors retain identity, and only the marker allocates an all-true mask. Attention does not
-call this adapter on its all-valid path. Legacy `PaddedSequence` metadata remains tensor-only.
+call this adapter on its all-valid path.
 
 `sf.AllValidCachedDecoderWrapper` requires exactly one token and batch size one. Its self
 cache includes only valid past tokens, and the new token is appended before attention.
@@ -53,9 +53,9 @@ builder = sf.AllValidCrossAttentionCacheBuilder(decoder)
 cached = sf.AllValidCachedDecoderWrapper(decoder)
 
 with torch.no_grad():
-    cross = builder(sf.PaddedInput(memory_x, sf.AllValid(), memory_positions))
+    cross = builder(sf.PaddedTensor(memory_x, sf.AllValid(), memory_positions))
     past = cached.empty_cache(dtype=torch.float32)
-    result = cached(sf.PaddedInput(token_x, sf.AllValid(), token_positions), cross, past)
+    result = cached(sf.PaddedTensor(token_x, sf.AllValid(), token_positions), cross, past)
     past = result.self_kv_cache
 ```
 

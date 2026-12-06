@@ -44,7 +44,7 @@ from stackformers.decoder import (
     SandwichNormDecoderLayer,
 )
 from stackformers.result import Err, Ok, Result
-from stackformers.sequence import PaddedSequence, PaddedTensor, materialize_padding_mask
+from stackformers.sequence import PaddedTensor
 
 if TYPE_CHECKING:
     from jaxtyping import Float
@@ -62,18 +62,18 @@ class _CachedCrossContext(NamedTuple):
     """Keep projected keys/values inseparable from their context validity mask."""
 
     kv: CrossAttentionKVCache
-    sequence: PaddedTensor | PaddedSequence
+    sequence: PaddedTensor
 
 
 def _cross_context(
     cache: Float[Tensor, "two b kv_h s dh"] | None,
-    context: PaddedTensor | PaddedSequence | None,
+    context: PaddedTensor | None,
 ) -> Result[NoContext | WithContext[_CachedCrossContext], ValueError]:
     """Validate the legacy argument pair before entering the shared layer equation."""
     match cache, context:
         case None, None:
             return Ok(NoContext())
-        case Tensor(), (PaddedTensor() | PaddedSequence()):
+        case Tensor(), PaddedTensor():
             kv = CrossAttentionKVCache(k=cache[0], v=cache[1])
             return Ok(WithContext(_CachedCrossContext(kv=kv, sequence=context)))
         case _:
@@ -131,7 +131,7 @@ class CachedDecoderLayerBase(nn.Module, ABC):
         input: PaddedTensor,
         cross_cache: Tensor | None,
         self_cache: Tensor,
-        context: PaddedTensor | PaddedSequence | None,
+        context: PaddedTensor | None,
         step_i: Tensor,
     ) -> tuple[PaddedTensor, Tensor]:
         """Decode one token; reject half-present cross cache/context pairs with ValueError."""
@@ -155,7 +155,7 @@ class CachedDecoderLayer(CachedDecoderLayerBase):
         input: PaddedTensor,
         cross_cache: Tensor | None,
         self_cache: Tensor,
-        context: PaddedTensor | PaddedSequence | None,
+        context: PaddedTensor | None,
         step_i: Tensor,
     ) -> tuple[PaddedTensor, Tensor]:
         """Run the shared pre-norm equation with validated cache state."""
@@ -190,7 +190,7 @@ class CachedPostNormDecoderLayer(CachedDecoderLayerBase):
         input: PaddedTensor,
         cross_cache: Tensor | None,
         self_cache: Tensor,
-        context: PaddedTensor | PaddedSequence | None,
+        context: PaddedTensor | None,
         step_i: Tensor,
     ) -> tuple[PaddedTensor, Tensor]:
         """Run the shared post-norm equation with validated cache state."""
@@ -228,7 +228,7 @@ class CachedSandwichNormDecoderLayer(CachedDecoderLayerBase):
         input: PaddedTensor,
         cross_cache: Tensor | None,
         self_cache: Tensor,
-        context: PaddedTensor | PaddedSequence | None,
+        context: PaddedTensor | None,
         step_i: Tensor,
     ) -> tuple[PaddedTensor, Tensor]:
         """Run the shared sandwich-norm equation with validated cache state."""
@@ -266,7 +266,7 @@ class CachedReorderedNormDecoderLayer(CachedDecoderLayerBase):
         input: PaddedTensor,
         cross_cache: Tensor | None,
         self_cache: Tensor,
-        context: PaddedTensor | PaddedSequence | None,
+        context: PaddedTensor | None,
         step_i: Tensor,
     ) -> tuple[PaddedTensor, Tensor]:
         """Run the shared reordered-norm equation with validated cache state."""
@@ -371,7 +371,7 @@ class DecoderCrossAttentionCacheBuilder(nn.Module):
 
     @override
     def forward(self, context: PaddedTensor) -> DecoderCrossAttentionCache:
-        """Return dense per-layer cross K/V plus the context validity mask."""
+        """Return dense per-layer cross K/V plus the original context tensor record."""
         layer_caches = tuple(
             cast("CachedCrossAttentionWrapper", layer).build_cache(context) for layer in self.layers
         )
@@ -381,7 +381,7 @@ class DecoderCrossAttentionCacheBuilder(nn.Module):
         )
         return DecoderCrossAttentionCache(
             kv=kv,
-            context=PaddedSequence(mask=materialize_padding_mask(context)),
+            context=context,
         )
 
     if TYPE_CHECKING:

@@ -202,7 +202,7 @@ def test_cu_to_indices_export_same_batch_different_seqlens(opset_version: int) -
 def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask: bool) -> None:
     """Explicit pair visibility bypasses varlen; ordinary modes retain its fast path."""
     from stackformers.attention import ops
-    from stackformers.sequence import PackedSequence
+    from stackformers.sequence import PackedTensor
 
     calls: list[tuple[bool, int | None]] = []
 
@@ -210,8 +210,8 @@ def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask
         q: torch.Tensor,
         k: torch.Tensor,
         v: torch.Tensor,
-        q_seq: PackedSequence,
-        k_seq: PackedSequence,
+        q_seq: PackedTensor,
+        k_seq: PackedTensor,
         causal: bool,
         window_size: int | None,
         bias: torch.Tensor | None,
@@ -222,7 +222,12 @@ def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask
 
     monkeypatch.setattr(ops, "try_varlen_attn", fake_varlen)
     q = torch.ones(5, 1, 4)
-    seq = PackedSequence(torch.tensor([0, 3, 5]), 3)
+    seq = PackedTensor(
+        x=q.flatten(1),
+        cu_seqlens=torch.tensor([0, 3, 5]),
+        max_seqlen=3,
+        abs_positions=torch.tensor([[0.0], [1.0], [2.0], [0.0], [1.0]]),
+    )
     allowed = torch.ones(3, 3, dtype=torch.bool) if custom_mask else None
     output = ops.packed_attn_or_fallback(q, q, q, seq, seq, True, None, None, allowed)
     assert calls == ([] if custom_mask else [(True, None)])

@@ -18,7 +18,8 @@ from stackformers.attention.packed_cross_attn import PackedCrossAttention
 from stackformers.attention.packed_self_attn import PackedSelfAttention
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import AllValid, PaddedTensor, make_padded_input
+from stackformers.sequence import AllValid, PaddedTensor
+from tests.sequence_helpers import make_padded_input
 
 AttentionConfigType = (
     type[SelfAttentionConfig]

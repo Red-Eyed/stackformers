@@ -1,15 +1,13 @@
-"""Padded and packed tensor values, pure conversions, and legacy layout adapters."""
+"""Padded and packed tensor values and pure layout conversions."""
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING, NamedTuple, assert_never
 
 import torch
-from einops import rearrange, repeat
+from einops import rearrange
 from torch import Tensor
 from torch.utils._pytree import register_pytree_node
-from typing_extensions import deprecated
 
 from stackformers._result import unwrap_or_raise
 from stackformers.result import Err, Ok, Result
@@ -23,28 +21,6 @@ if TYPE_CHECKING:
 # NamedTuple instead of dataclass: PyTorch's pytree system handles tuples natively,
 # so torch.export and torch.compile see the tensor fields without any registration.
 # Dataclasses require explicit pytree.register_dataclass() to achieve the same.
-
-
-@deprecated("Use PaddedTensor with values and validity instead.", category=None)
-class PaddedSequence(NamedTuple):
-    """Batch of padded sequences; mask marks valid (non-padding) positions."""
-
-    mask: Bool[Tensor, "b n"]  # True = valid token
-
-
-@deprecated("Use PackedTensor with values and boundaries instead.", category=None)
-class PackedSequence(NamedTuple):
-    """Variable-length sequences packed into a single flat tensor.
-
-    cu_seqlens[i] is the cumulative token count up to (not including) sequence i.
-    Follows the FlashAttention convention: length[i] = cu_seqlens[i+1] - cu_seqlens[i].
-    """
-
-    cu_seqlens: Int[Tensor, "bp1"]  # shape (batch + 1,)
-    max_seqlen: int
-
-
-SequenceInfo = PaddedSequence | PackedSequence
 
 
 class AllValid:
@@ -234,84 +210,7 @@ class PackedTensor(NamedTuple):
         )
 
 
-# Keep aliases visible to type checkers; runtime lookups warn without wrapping the types.
-if TYPE_CHECKING:
-    PaddedInput = PaddedTensor
-    PackedInput = PackedTensor
-
-
-def __getattr__(name: str) -> type[PaddedTensor] | type[PackedTensor]:
-    """Resolve deprecated input aliases while preserving constructor and match identity."""
-    match name:
-        case "PaddedInput":
-            replacement = PaddedTensor
-        case "PackedInput":
-            replacement = PackedTensor
-        case _:
-            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    warnings.warn(
-        f"{name} is deprecated; use {replacement.__name__} instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return replacement
-
-
 SequenceInput = PaddedTensor | PackedTensor
-
-
-@deprecated("Use the tensor record directly.", category=None)
-def to_seq_info(inp: SequenceInput) -> SequenceInfo:
-    """Return legacy metadata, materializing an all-true mask only for all-valid records."""
-    match inp:
-        case PaddedTensor():
-            return PaddedSequence(mask=materialize_padding_mask(inp))
-        case PackedTensor(cu_seqlens=cu, max_seqlen=ms):
-            return PackedSequence(cu_seqlens=cu, max_seqlen=ms)
-
-
-@deprecated("Use PaddedTensor with explicit positions or PaddedTensor.from_list.", category=None)
-def make_padded_input(x: Tensor, mask: Bool[Tensor, "b n"] | AllValid) -> PaddedTensor:
-    """Build dense input with required validity and sequential 1-D positions (b n 1)."""
-    n = x.shape[1]
-    pos = torch.arange(n, device=x.device, dtype=torch.float32)
-    positions = repeat(pos, "n -> b n 1", b=x.shape[0])  # b n 1
-    return PaddedTensor(x=x, mask=mask, abs_positions=positions)
-
-
-@deprecated("Use PackedTensor with explicit positions or PackedTensor.from_list.", category=None)
-def make_packed_input(x: Tensor, cu_seqlens: Int[Tensor, "bp1"], max_seqlen: int) -> PackedTensor:
-    """Build PackedTensor with per-token sequential 1-D positions (shape nt 1).
-
-    Generates local positions through the shared export-compatible tensor operation.
-    """
-    positions = _position_ids(cu_seqlens).to(torch.float32)
-    positions = rearrange(positions, "nt -> nt 1")  # nt 1
-    return PackedTensor(x=x, cu_seqlens=cu_seqlens, max_seqlen=max_seqlen, abs_positions=positions)
-
-
-@deprecated("Use materialize_padding_mask on PaddedTensor.", category=None)
-def padded_to_key_padding_mask(seq: PaddedSequence) -> Bool[Tensor, "b n"]:
-    """Return True where tokens are valid (mirrors seq.mask)."""
-    return seq.mask
-
-
-@deprecated("Use tensor.cu_seqlens.shape[0] - 1.", category=None)
-def packed_batch_size(seq: PackedTensor | PackedSequence) -> int:
-    """Return the document count without specializing symbolic tensor dimensions."""
-    return seq.cu_seqlens.shape[0] - 1
-
-
-@deprecated("Use PaddedTensor.", category=None)
-def make_padded(mask: Bool[Tensor, "b n"]) -> PaddedSequence:
-    """Deprecated adapter for callers retaining mask-only metadata."""
-    return PaddedSequence(mask=mask)
-
-
-@deprecated("Use PackedTensor.", category=None)
-def make_packed(cu_seqlens: Int[Tensor, "bp1"], max_seqlen: int) -> PackedSequence:
-    """Deprecated adapter for callers retaining boundary-only metadata."""
-    return PackedSequence(cu_seqlens=cu_seqlens, max_seqlen=max_seqlen)
 
 
 def _padded_to_packed(inp: PaddedTensor) -> PackedTensor:
@@ -372,7 +271,7 @@ def lengths_to_cu_seqlens(lengths: Int[Tensor, "b"]) -> Int[Tensor, "bp1"]:
     return torch.cat([zero, lengths.cumsum(0)])
 
 
-def position_ids_from_packed(seq: PackedTensor | PackedSequence) -> Int[Tensor, "nt"]:
+def position_ids_from_packed(seq: PackedTensor) -> Int[Tensor, "nt"]:
     """Build per-token position indices [0..len_i-1] for each document in the pack.
 
     The result at flat index i is ``i - cu_seqlens[batch_of_i]``, i.e. the within-document
@@ -414,18 +313,6 @@ def materialize_padding_mask(input: PaddedTensor) -> Bool[Tensor, "b n"]:
             raise TypeError("mask must be a tensor or explicit AllValid()")
 
 
-@deprecated("Use tensor.to_packed().", category=None)
-def padded_to_packed(inp: PaddedTensor) -> PackedTensor:
-    """Deprecated compatibility wrapper; gather valid values and coordinates."""
-    return inp.to_packed()
-
-
-@deprecated("Use tensor.to_padded().", category=None)
-def packed_to_padded(inp: PackedTensor) -> PaddedTensor:
-    """Deprecated compatibility wrapper; pad values and coordinates with zeros."""
-    return inp.to_padded()
-
-
 def _validate_sequences(sequences: Sequence[Tensor]) -> Result[None, ValueError]:
     """Admit a nonempty batch with a shared feature width, dtype, and device."""
     if not sequences:
@@ -463,21 +350,7 @@ __all__ = [
     "AllValid",
     "PackedTensor",
     "PaddedTensor",
-    "PackedInput",
-    "PaddedInput",
-    "PackedSequence",
-    "PaddedSequence",
     "SequenceInput",
-    "SequenceInfo",
-    "to_seq_info",
-    "make_padded_input",
-    "make_packed_input",
-    "make_padded",
-    "make_packed",
-    "padded_to_key_padding_mask",
-    "packed_batch_size",
-    "padded_to_packed",
-    "packed_to_padded",
     "lengths_to_cu_seqlens",
     "position_ids_from_packed",
     "materialize_padding_mask",

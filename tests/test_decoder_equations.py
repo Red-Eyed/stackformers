@@ -15,18 +15,20 @@ from stackformers._decoder_equations import (
     reordered_norm_decoder,
     sandwich_norm_decoder,
 )
-from stackformers.sequence import PaddedInput, make_padded_input
 from tests.conftest import atol
 from tests.norm_topology_helpers import ScaleFeedForward
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from stackformers.sequence import PaddedTensor
 
 
 class EquationCase(NamedTuple):
     """The four equation functions differ only in the number of norm collaborators."""
 
-    equation: Callable[..., tuple[PaddedInput, torch.Tensor]]
+    equation: Callable[..., tuple[PaddedTensor, torch.Tensor]]
     norm_count: int
 
 
@@ -47,7 +49,7 @@ def equation_case(request: pytest.FixtureRequest) -> EquationCase:
 
 
 @pytest.fixture
-def equation_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def equation_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     """Build one native sequence record on every supported device and dtype."""
     device, dtype = device_dtype
     x = torch.randn(2, 3, 8, device=device, dtype=dtype)
@@ -57,7 +59,7 @@ def equation_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInpu
 @pytest.mark.parametrize("with_context", [False, True])
 def test_equation_carries_state_and_context(
     equation_case: EquationCase,
-    equation_input: PaddedInput,
+    equation_input: PaddedTensor,
     device_dtype: tuple[torch.device, torch.dtype],
     with_context: bool,
 ) -> None:
@@ -66,11 +68,11 @@ def test_equation_carries_state_and_context(
     state = torch.randn(5, device=device, dtype=dtype)
     cross_calls = 0
 
-    def self_attention(input: PaddedInput) -> tuple[torch.Tensor, torch.Tensor]:
+    def self_attention(input: PaddedTensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Return an arbitrary state tensor that the layer equation must not interpret."""
         return input.x * 2, state
 
-    def cross_attention(input: PaddedInput, context: PaddedInput) -> torch.Tensor:
+    def cross_attention(input: PaddedTensor, context: PaddedTensor) -> torch.Tensor:
         """Require the original context record and expose whether the branch ran."""
         nonlocal cross_calls
         assert context is equation_input

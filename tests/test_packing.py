@@ -45,13 +45,9 @@ from stackformers import (
 from stackformers.positional.config import LearnedPosEncodingConfig
 from stackformers.positional.learned import LearnedPosEncoding
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import (
-    PackedInput,
-    PaddedInput,
-    make_padded_input,
-    padded_to_packed,
-)
+from stackformers.sequence import PackedTensor, PaddedTensor
 from tests.conftest import atol
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -105,7 +101,7 @@ def layer(request: pytest.FixtureRequest, device_dtype: tuple[torch.device, torc
 @pytest.fixture(params=["padded", "packed"])
 def inputs(
     request: pytest.FixtureRequest, device_dtype: tuple[torch.device, torch.dtype]
-) -> tuple[PaddedInput, PaddedInput] | tuple[PackedInput, PackedInput]:
+) -> tuple[PaddedTensor, PaddedTensor] | tuple[PackedTensor, PackedTensor]:
     """Use masked batches with different query and context lengths in both layouts."""
     device, dtype = device_dtype
     query = make_padded_input(
@@ -120,13 +116,13 @@ def inputs(
         case "padded":
             return query, context
         case "packed":
-            return padded_to_packed(query), padded_to_packed(context)
+            return query.to_packed(), context.to_packed()
         case _:
             pytest.fail("unknown input layout")
 
 
 def _run(
-    module: nn.Module, inputs: tuple[PaddedInput, PaddedInput] | tuple[PackedInput, PackedInput]
+    module: nn.Module, inputs: tuple[PaddedTensor, PaddedTensor] | tuple[PackedTensor, PackedTensor]
 ) -> Tensor:
     """Route tensors through each layer or preset's existing input contract."""
     query, context = inputs
@@ -140,7 +136,7 @@ def _run(
             return module(query)
         case CrossAttention() | PackedCrossAttention() | TransformerDecoder() | CrossAttender():
             match inputs:
-                case (PaddedInput(), PaddedInput()) | (PackedInput(), PackedInput()):
+                case (PaddedTensor(), PaddedTensor()) | (PackedTensor(), PackedTensor()):
                     return module(*inputs)
                 case _:
                     assert_never(inputs)
@@ -158,7 +154,7 @@ def _assert_state_equal(actual: nn.Module, expected: dict[str, Tensor]) -> None:
 
 
 def test_root_roundtrip(
-    layer: Layer, inputs: tuple[PaddedInput, PaddedInput] | tuple[PackedInput, PackedInput]
+    layer: Layer, inputs: tuple[PaddedTensor, PaddedTensor] | tuple[PackedTensor, PackedTensor]
 ) -> None:
     """The returned root changes type while outputs, flags, and weights survive conversion."""
     expected = _run(layer, inputs)
@@ -296,7 +292,7 @@ def custom_layer(device_dtype: tuple[torch.device, torch.dtype]) -> CustomSwiGLU
 
 def test_custom_subclass_preserved(
     custom_layer: CustomSwiGLU,
-    inputs: tuple[PaddedInput, PaddedInput] | tuple[PackedInput, PackedInput],
+    inputs: tuple[PaddedTensor, PaddedTensor] | tuple[PackedTensor, PackedTensor],
 ) -> None:
     """Matching a base class never silently discards a user's overridden equation."""
     expected = _run(custom_layer, inputs)
@@ -376,7 +372,7 @@ def preset_tree(preset: Preset) -> nn.ModuleDict:
 def test_preset_config_and_weights_roundtrip(
     preset: Preset,
     preset_tree: nn.ModuleDict,
-    inputs: tuple[PaddedInput, PaddedInput] | tuple[PackedInput, PackedInput],
+    inputs: tuple[PaddedTensor, PaddedTensor] | tuple[PackedTensor, PackedTensor],
     tmp_path: Path,
 ) -> None:
     """Converted preset JSON reconstructs both checkpoint layouts with output parity."""

@@ -6,11 +6,12 @@ A masked-token-reconstruction auxiliary loss, wrapped around any encoder that sa
 
 ```python
 import torch
+from einops import repeat
 from stackformers import (
     MLMWrapper,
     MLMWrapperConfig,
     TransformerEncoder,
-    make_padded_input,
+    PaddedTensor,
     plain_encoder_config,
 )
 
@@ -19,7 +20,9 @@ mlm_wrapper = MLMWrapper(MLMWrapperConfig(dim=512, mask_ratio=0.15))
 
 x = torch.randn(2, 128, 512)
 mask = torch.ones(2, 128, dtype=torch.bool)
-input = make_padded_input(x, mask)
+positions = torch.arange(x.shape[1], dtype=torch.float32)
+positions = repeat(positions, "n -> b n 1", b=x.shape[0])
+input = PaddedTensor(x=x, mask=mask, abs_positions=positions)
 
 res = mlm_wrapper(input, encoder)
 

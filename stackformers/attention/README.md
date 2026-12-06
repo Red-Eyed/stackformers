@@ -141,10 +141,10 @@ updated protocol.
 To add a new attention bias, write an `nn.Module` satisfying `AttnBias` (take `PaddedTensor`, return a broadcastable `(b, h, n, s)` tensor or `None`), give it a config with a `kind` discriminator, join it to the `AttnBiasConfig` union, and add one `match` arm to `build_attn_bias`.
 
 Packed execution takes `PackedTensor` directly, including at the varlen/fallback boundary;
-callers do not construct a second metadata record. Legacy `PackedSequence` arguments remain
-accepted by the low-level helpers. Cached cross-attention accepts `PaddedTensor` directly
-as context validity as well as the deprecated `PaddedSequence` record. Cache builder outputs
-retain mask-only metadata for compatibility with existing exported cache structures.
+callers do not construct a second metadata record. Cached cross-attention accepts a
+`PaddedTensor` as context validity. Cache builders return that original context record
+alongside projected keys and values, preserving values, validity, and coordinates without
+constructing separate metadata records.
 
 ## Optional dimension rounding
 

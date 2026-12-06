@@ -31,8 +31,9 @@ from stackformers.presets.encoder import (
     plain_encoder_config,
     windowed_encoder_config,
 )
-from stackformers.sequence import PackedInput, PaddedInput, make_packed_input, make_padded_input
+from stackformers.sequence import PackedTensor, PaddedTensor
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 B, N, D, H = 2, 16, 64, 4
 NT = 10  # two packed seqs: 6 + 4
@@ -52,16 +53,16 @@ class EncoderExportCase(NamedTuple):
     """Hold one encoder and its example and resized padded inputs."""
 
     model: nn.Module
-    example: PaddedInput
-    resized: PaddedInput
+    example: PaddedTensor
+    resized: PaddedTensor
 
 
-def _positioned_input(batch: int, tokens: int, dim: int, coords: int) -> PaddedInput:
+def _positioned_input(batch: int, tokens: int, dim: int, coords: int) -> PaddedTensor:
     """Build an export input with the requested number of coordinate channels."""
     x = torch.randn(batch, tokens, dim)
     mask = torch.ones(batch, tokens, dtype=torch.bool)
     positions = torch.rand(batch, tokens, coords)
-    return PaddedInput(x=x, mask=mask, abs_positions=positions)
+    return PaddedTensor(x=x, mask=mask, abs_positions=positions)
 
 
 def _encoder_export_case(variant: EncoderExportVariant) -> EncoderExportCase:
@@ -121,7 +122,7 @@ def _encoder_export_case(variant: EncoderExportVariant) -> EncoderExportCase:
 
 
 @pytest.fixture
-def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
@@ -129,7 +130,7 @@ def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
+def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor:
     device, dtype = device_dtype
     if not device.type == "cuda" or dtype not in (torch.float16, torch.bfloat16):
         pytest.skip("packed attention requires CUDA with float16 or bfloat16")
@@ -140,7 +141,7 @@ def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
 
 def test_plain_encoder_padded_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = plain_encoder_config(D, H, num_layers=2)
@@ -150,7 +151,7 @@ def test_plain_encoder_padded_output_shape(
 
 def test_plain_encoder_packed_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = plain_encoder_config(D, H, num_layers=2)
@@ -160,7 +161,7 @@ def test_plain_encoder_packed_output_shape(
 
 def test_windowed_encoder_padded_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = windowed_encoder_config(D, H, num_layers=2, window_size=4)
@@ -170,7 +171,7 @@ def test_windowed_encoder_padded_output_shape(
 
 def test_windowed_encoder_packed_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = windowed_encoder_config(D, H, num_layers=2, window_size=4)
@@ -180,7 +181,7 @@ def test_windowed_encoder_packed_output_shape(
 
 def test_plain_encoder_causal(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     cfg = plain_encoder_config(D, H, num_layers=2, causal=True)
@@ -291,7 +292,7 @@ def visibility_encoder(
 @pytest.mark.parametrize("norm_placement", ["pre", "post", "sandwich", "reordered"])
 def test_encoder_preset_runtime_mask(
     visibility_encoder: TransformerEncoder,
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     """A causal override is equivalent to an explicit lower-triangular matrix."""
     allowed = torch.ones(N, N, dtype=torch.bool, device=padded_input.x.device).tril()

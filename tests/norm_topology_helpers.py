@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import torch.nn as nn
 from torch import Tensor
 from typing_extensions import override
 
-from stackformers.sequence import PaddedInput, SequenceInput, make_padded_input
+from tests.sequence_helpers import make_padded_input
+
+if TYPE_CHECKING:
+    from stackformers.sequence import PaddedTensor, SequenceInput
 
 
 class ScaleSelfAttention(nn.Module):
@@ -69,7 +74,7 @@ class AffineNorm(nn.Module):
         return x * self.scale + self.offset
 
 
-def make_topology_input(start: int = 0, *, requires_grad: bool = False) -> PaddedInput:
+def make_topology_input(start: int = 0, *, requires_grad: bool = False) -> PaddedTensor:
     """Build a deterministic three-token input with four features per token."""
     x = torch.arange(start, start + 12, dtype=torch.float32).reshape(1, 3, 4)
     x.requires_grad_(requires_grad)

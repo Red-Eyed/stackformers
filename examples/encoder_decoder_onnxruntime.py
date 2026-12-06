@@ -35,7 +35,7 @@ LAYERS = 2
 EXAMPLE_BATCH = 2
 MAX_SOURCE_TOKENS = 6
 MAX_TARGET_TOKENS = 4
-CROSS_CACHE_NAMES = ("cross_kv_cache", "context_mask")
+CROSS_CACHE_NAMES = ("cross_kv_cache", "context_x", "context_mask", "context_positions")
 
 
 class ExampleResult(NamedTuple):
@@ -125,7 +125,8 @@ def _cached_decoder_dynamic_shapes(
     for tensor in target_input:
         shapes[tensor] = {0: batch}
     shapes[cross_cache.kv] = {2: batch, 4: source_tokens}
-    shapes[cross_cache.context.mask] = {0: batch, 1: source_tokens}
+    for tensor in cross_cache.context:
+        shapes[tensor] = {0: batch, 1: source_tokens}
     shapes[self_kv_cache] = {2: batch, 4: past_tokens}
     dynamic_shapes: dict[str, object] = shapes.dynamic_shapes(
         module,

@@ -20,7 +20,7 @@ from stackformers.result import Err, Ok, Result
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from stackformers.sequence import PackedSequence, PackedTensor
+    from stackformers.sequence import PackedTensor
 
 _FALLBACK_NOTE = " Falling back to padded SDPA; performance may be lower."
 _P = ParamSpec("_P")
@@ -109,8 +109,8 @@ def attempt_varlen_attn(
     q: Tensor,
     k: Tensor,
     v: Tensor,
-    q_seq: PackedTensor | PackedSequence,
-    k_seq: PackedTensor | PackedSequence,
+    q_seq: PackedTensor,
+    k_seq: PackedTensor,
     causal: bool,
     window_size: int | None,
     bias: Tensor | None,
@@ -165,8 +165,8 @@ def try_varlen_attn(
     q: Tensor,
     k: Tensor,
     v: Tensor,
-    q_seq: PackedTensor | PackedSequence,
-    k_seq: PackedTensor | PackedSequence,
+    q_seq: PackedTensor,
+    k_seq: PackedTensor,
     causal: bool,
     window_size: int | None,
     bias: Tensor | None,

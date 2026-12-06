@@ -15,7 +15,7 @@ from stackformers.sequence import AllValid, PaddedTensor
 if TYPE_CHECKING:
     from jaxtyping import Float
 
-    from stackformers.sequence import PackedSequence, PackedTensor
+    from stackformers.sequence import PackedTensor
 
 
 def _repeat_padded_kv_heads(
@@ -146,8 +146,8 @@ def packed_attn_or_fallback(
     q: Tensor,
     k: Tensor,
     v: Tensor,
-    q_seq: PackedTensor | PackedSequence,
-    k_seq: PackedTensor | PackedSequence,
+    q_seq: PackedTensor,
+    k_seq: PackedTensor,
     causal: bool,
     window_size: int | None,
     bias: Tensor | None,

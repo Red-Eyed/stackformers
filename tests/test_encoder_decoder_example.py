@@ -40,13 +40,17 @@ def test_encoder_decoder_onnxruntime_example(tmp_path: Path) -> None:
         "target_mask",
         "target_positions",
         "cross_kv_cache",
+        "context_x",
         "context_mask",
+        "context_positions",
         "self_kv_cache",
         "step_i",
     ]
     assert [output.name for output in cache_session.get_outputs()] == [
         "cross_kv_cache",
+        "context_x",
         "context_mask",
+        "context_positions",
     ]
     assert [output.name for output in decoder_session.get_outputs()] == [
         "decoder_output",

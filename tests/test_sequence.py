@@ -8,36 +8,26 @@ from typing_extensions import override
 
 from stackformers.sequence import (
     AllValid,
-    PackedInput,
-    PackedSequence,
     PackedTensor,
-    PaddedInput,
-    PaddedSequence,
     PaddedTensor,
-    SequenceInfo,
+    _position_ids,
     lengths_to_cu_seqlens,
-    make_packed,
-    make_packed_input,
-    make_padded,
-    make_padded_input,
     materialize_padding_mask,
-    packed_batch_size,
-    packed_to_padded,
-    padded_to_packed,
     position_ids_from_packed,
 )
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 
 def test_padded_sequence_mask_shape() -> None:
     mask = torch.ones(2, 8, dtype=torch.bool)
-    seq = PaddedSequence(mask=mask)
-    assert seq.mask.shape == (2, 8)
+    seq = make_padded_input(torch.zeros(*mask.shape, 8), mask)
+    assert materialize_padding_mask(seq).shape == (2, 8)
 
 
 def test_padded_sequence_frozen() -> None:
     mask = torch.ones(2, 8, dtype=torch.bool)
-    seq = PaddedSequence(mask=mask)
+    seq = make_padded_input(torch.zeros(*mask.shape, 8), mask)
     with pytest.raises(AttributeError, match="can't set attribute"):
         # NamedTuple immutability must also hold for untyped runtime callers.
         seq.mask = torch.zeros(2, 8, dtype=torch.bool)  # pyrefly: ignore[read-only]
@@ -45,15 +35,15 @@ def test_padded_sequence_frozen() -> None:
 
 def test_packed_sequence_fields() -> None:
     cu = torch.tensor([0, 4, 9])
-    seq = PackedSequence(cu_seqlens=cu, max_seqlen=5)
+    seq = make_packed_input(torch.zeros(9, 8), cu, max_seqlen=5)
     assert seq.max_seqlen == 5
     assert seq.cu_seqlens.shape == (3,)
 
 
 def test_packed_batch_size() -> None:
     cu = torch.tensor([0, 4, 9, 15])
-    seq = PackedSequence(cu_seqlens=cu, max_seqlen=6)
-    assert packed_batch_size(seq) == 3
+    seq = make_packed_input(torch.zeros(15, 8), cu, max_seqlen=6)
+    assert seq.cu_seqlens.shape[0] - 1 == 3
 
 
 def test_lengths_to_cu_seqlens() -> None:
@@ -63,7 +53,7 @@ def test_lengths_to_cu_seqlens() -> None:
 
 
 @pytest.fixture
-def padded_input_ragged() -> PaddedInput:
+def padded_input_ragged() -> PaddedTensor:
     # Two sequences of length 3 and 2, padded to length 4.
     x = torch.randn(2, 4, 8)
     mask = torch.tensor([[True, True, True, False], [True, True, False, False]])
@@ -71,16 +61,16 @@ def padded_input_ragged() -> PaddedInput:
 
 
 @pytest.fixture
-def packed_input_ragged() -> PackedInput:
+def packed_input_ragged() -> PackedTensor:
     # Two sequences: length 3 and 2 (nt=5).
     x = torch.randn(5, 8)
     cu = torch.tensor([0, 3, 5], dtype=torch.int32)
     return make_packed_input(x, cu, max_seqlen=3)
 
 
-def test_padded_to_packed_to_padded_roundtrip(padded_input_ragged: PaddedInput) -> None:
+def test_padded_to_packed_to_padded_roundtrip(padded_input_ragged: PaddedTensor) -> None:
     inp = padded_input_ragged
-    out = packed_to_padded(padded_to_packed(inp))
+    out = inp.to_packed().to_padded()
     # out is padded to max_seqlen, not the original n — compare valid tokens only.
     assert torch.equal(out.x[materialize_padding_mask(out)], inp.x[materialize_padding_mask(inp)])
     assert torch.equal(
@@ -89,23 +79,13 @@ def test_padded_to_packed_to_padded_roundtrip(padded_input_ragged: PaddedInput) 
     )
 
 
-def test_packed_to_padded_to_packed_roundtrip(packed_input_ragged: PackedInput) -> None:
+def test_packed_to_padded_to_packed_roundtrip(packed_input_ragged: PackedTensor) -> None:
     inp = packed_input_ragged
-    out = padded_to_packed(packed_to_padded(inp))
+    out = inp.to_padded().to_packed()
     assert torch.equal(out.x, inp.x)
     assert torch.equal(out.cu_seqlens, inp.cu_seqlens)
     assert out.max_seqlen == inp.max_seqlen
     assert torch.equal(out.abs_positions, inp.abs_positions)
-
-
-def test_sequence_info_union() -> None:
-    mask = torch.ones(1, 4, dtype=torch.bool)
-    padded: SequenceInfo = make_padded(mask)
-    assert isinstance(padded, PaddedSequence)
-
-    cu = torch.tensor([0, 4])
-    packed: SequenceInfo = make_packed(cu, max_seqlen=4)
-    assert isinstance(packed, PackedSequence)
 
 
 # --- position_ids_from_packed ---
@@ -114,14 +94,14 @@ def test_sequence_info_union() -> None:
 def test_position_ids_from_packed_values() -> None:
     """Per-token position indices must restart at 0 for each document."""
     cu = torch.tensor([0, 3, 5, 9], dtype=torch.long)
-    ids = position_ids_from_packed(PackedSequence(cu_seqlens=cu, max_seqlen=4))
+    ids = position_ids_from_packed(make_packed_input(torch.zeros(9, 8), cu, max_seqlen=4))
     assert ids.tolist() == [0, 1, 2, 0, 1, 0, 1, 2, 3]
 
 
 def test_position_ids_from_packed_single_doc() -> None:
     """Single document: indices are simply 0..L-1."""
     cu = torch.tensor([0, 5], dtype=torch.long)
-    ids = position_ids_from_packed(PackedSequence(cu_seqlens=cu, max_seqlen=5))
+    ids = position_ids_from_packed(make_packed_input(torch.zeros(5, 8), cu, max_seqlen=5))
     assert ids.tolist() == [0, 1, 2, 3, 4]
 
 
@@ -138,14 +118,12 @@ def test_make_packed_input_positions() -> None:
 
 
 class _PosIdsWrapper(nn.Module):
-    """Thin nn.Module wrapper so torch.export can trace position_ids_from_packed.
-
-    max_seqlen is not used in the computation; pass any integer constant.
-    """
+    """Expose the pure boundary-to-position operation for dynamic export checks."""
 
     @override
     def forward(self, cu: torch.Tensor) -> torch.Tensor:
-        return position_ids_from_packed(PackedSequence(cu_seqlens=cu, max_seqlen=0))
+        """Generate local positions without requiring unrelated feature inputs."""
+        return _position_ids(cu)
 
 
 def _export_pos_ids(
@@ -160,7 +138,7 @@ def _export_pos_ids(
     with both the number of sequences (bp1) and the individual sequence lengths.
     """
     wrapper = _PosIdsWrapper()
-    cu = torch.tensor([0, 3, 5], dtype=torch.long)  # 2 sequences, nt=5
+    cu = torch.tensor([0, 3, 5], dtype=torch.long)
     bp1_dim = torch.export.Dim("bp1", min=3, max=max_batch + 1)
     (positions,) = export_and_run(
         wrapper,
@@ -352,17 +330,34 @@ def test_tensor_rejects_invalid_positions(invalid: str) -> None:
         PackedTensor.from_list(items, abs_positions=positions)
 
 
-def test_tensor_alias_deprecation() -> None:
-    """Both import locations warn while returning the exact canonical classes."""
+@pytest.mark.parametrize(
+    "name",
+    [
+        "PaddedInput",
+        "PackedInput",
+        "PaddedSequence",
+        "PackedSequence",
+        "SequenceInfo",
+        "make_padded_input",
+        "make_packed_input",
+        "to_seq_info",
+        "make_padded",
+        "make_packed",
+        "packed_batch_size",
+        "padded_to_key_padding_mask",
+        "padded_to_packed",
+        "packed_to_padded",
+    ],
+)
+def test_removed_sequence_api(name: str) -> None:
+    """Removed sequence adapters are absent from both public import locations."""
     import stackformers
     import stackformers.sequence as sequence
 
     for module in (stackformers, sequence):
-        for old_name, new_type in (("PackedInput", PackedTensor), ("PaddedInput", PaddedTensor)):
-            with pytest.warns(DeprecationWarning, match=new_type.__name__):
-                assert getattr(module, old_name) is new_type
-    assert "__deprecated__" in vars(make_packed_input)
-    assert "__deprecated__" in vars(PackedSequence)
+        assert name not in module.__all__
+        with pytest.raises(AttributeError):
+            getattr(module, name)
 
 
 def test_tensor_all_valid_views(device_dtype: tuple[torch.device, torch.dtype]) -> None:
@@ -384,7 +379,7 @@ class _PackedToPaddedWrapper(nn.Module):
         return input.to_padded()
 
 
-def test_tensor_method_export(packed_input_ragged: PackedInput) -> None:
+def test_tensor_method_export(packed_input_ragged: PackedTensor) -> None:
     """Canonical records and the padded conversion method survive torch.export."""
     module = _PackedToPaddedWrapper()
     exported = torch.export.export(module, (packed_input_ragged,))
@@ -393,7 +388,7 @@ def test_tensor_method_export(packed_input_ragged: PackedInput) -> None:
     torch.testing.assert_close(actual, expected)
 
 
-def test_tensor_method_compile(packed_input_ragged: PackedInput) -> None:
+def test_tensor_method_compile(packed_input_ragged: PackedTensor) -> None:
     """The conversion traces as a full graph with dynamic-output capture enabled."""
     with torch._dynamo.config.patch(capture_dynamic_output_shape_ops=True):
         compiled = torch.compile(_PackedToPaddedWrapper(), backend="eager", fullgraph=True)

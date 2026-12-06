@@ -13,7 +13,8 @@ from stackformers.attention.cross_attn import CrossAttention
 from stackformers.attention.packed_cross_attn import PackedCrossAttention
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import PaddedInput, make_padded_input, padded_to_packed
+from stackformers.sequence import PaddedTensor
+from tests.sequence_helpers import make_padded_input
 
 
 class LegacyCase(BaseModel, frozen=True):
@@ -55,7 +56,7 @@ def legacy_case(legacy_baseline: LegacyBaseline, case_name: str) -> LegacyCase:
 
 
 @pytest.fixture
-def legacy_queries() -> PaddedInput:
+def legacy_queries() -> PaddedTensor:
     """Recreate the released baseline's differentiable double-precision queries."""
     x = torch.linspace(-0.8, 0.9, 16, dtype=torch.float64).reshape(1, 2, 8)
     x.requires_grad_()
@@ -63,7 +64,7 @@ def legacy_queries() -> PaddedInput:
 
 
 @pytest.fixture
-def legacy_context() -> PaddedInput:
+def legacy_context() -> PaddedTensor:
     """Recreate the released baseline's independent differentiable context."""
     x = torch.linspace(0.7, -0.6, 24, dtype=torch.float64).reshape(1, 3, 8)
     x.requires_grad_()
@@ -128,14 +129,14 @@ def _legacy_checkpoint(case: LegacyCase) -> dict[str, torch.Tensor]:
 
 def _cross_output(
     attention: CrossAttention | PackedCrossAttention,
-    queries: PaddedInput,
-    context: PaddedInput,
+    queries: PaddedTensor,
+    context: PaddedTensor,
     packed: bool,
     keyword_api: bool,
 ) -> torch.Tensor:
     """Exercise the old cross-attention calls with jointly narrowed sequence layouts."""
     if packed:
-        packed_queries, packed_context = padded_to_packed(queries), padded_to_packed(context)
+        packed_queries, packed_context = queries.to_packed(), context.to_packed()
         return (
             attention(x_input=packed_queries, ctx_input=packed_context)
             if keyword_api
@@ -162,8 +163,8 @@ def _cross_output(
 @pytest.mark.parametrize("pack_projections", [False, True], ids=["ordinary", "packed-projections"])
 def test_existing_attention_api_matches_rc1(
     legacy_case: LegacyCase,
-    legacy_queries: PaddedInput,
-    legacy_context: PaddedInput,
+    legacy_queries: PaddedTensor,
+    legacy_context: PaddedTensor,
     packed: bool,
     keyword_api: bool,
     pack_projections: bool,
@@ -184,7 +185,7 @@ def test_existing_attention_api_matches_rc1(
 
     match attention:
         case SelfAttention():
-            queries = padded_to_packed(legacy_queries) if packed else legacy_queries
+            queries = legacy_queries.to_packed() if packed else legacy_queries
             self_attention = attention.to_packed() if pack_projections else attention
             output = self_attention(input=queries) if keyword_api else self_attention(queries)
         case CrossAttention():

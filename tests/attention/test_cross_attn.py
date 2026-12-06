@@ -6,7 +6,8 @@ import torch
 from stackformers.attention.config import CrossAttentionConfig
 from stackformers.attention.cross_attn import CrossAttention
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import PaddedInput, make_padded_input, materialize_padding_mask
+from stackformers.sequence import PaddedTensor, materialize_padding_mask
+from tests.sequence_helpers import make_padded_input
 
 B, N, S, D, H, DH = 2, 8, 12, 64, 4, 16
 
@@ -138,7 +139,7 @@ def mean_cross_attention(device_dtype: tuple[torch.device, torch.dtype]) -> Cros
 @pytest.fixture
 def visibility_cross_inputs(
     device_dtype: tuple[torch.device, torch.dtype],
-) -> tuple[PaddedInput, PaddedInput]:
+) -> tuple[PaddedTensor, PaddedTensor]:
     """Construct two documents with different lengths on each side of cross-attention."""
     device, dtype = device_dtype
     queries = make_padded_input(
@@ -156,11 +157,10 @@ def visibility_cross_inputs(
 @pytest.mark.parametrize("packed", [False, True])
 def test_runtime_cross_visibility(
     mean_cross_attention: CrossAttention,
-    visibility_cross_inputs: tuple[PaddedInput, PaddedInput],
+    visibility_cross_inputs: tuple[PaddedTensor, PaddedTensor],
     packed: bool,
 ) -> None:
     """A shared rectangular mask composes with context/query validity and empty rows."""
-    from stackformers.sequence import padded_to_packed
     from tests.conftest import atol
 
     queries, context = visibility_cross_inputs
@@ -172,7 +172,7 @@ def test_runtime_cross_visibility(
     if packed:
         expected = expected[materialize_padding_mask(queries)]
         actual = mean_cross_attention(
-            padded_to_packed(queries), padded_to_packed(context), cross_attn_mask=allowed
+            queries.to_packed(), context.to_packed(), cross_attn_mask=allowed
         )
     else:
         actual = mean_cross_attention(queries, context, cross_attn_mask=allowed)

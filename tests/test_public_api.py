@@ -27,17 +27,7 @@ if TYPE_CHECKING:
 
 STABLE_4_6_PUBLIC_NAMES = (
     "__version__",
-    "PaddedSequence",
-    "PackedSequence",
-    "SequenceInfo",
-    "PaddedInput",
-    "PackedInput",
     "SequenceInput",
-    "make_padded",
-    "make_packed",
-    "make_padded_input",
-    "make_packed_input",
-    "to_seq_info",
     "lengths_to_cu_seqlens",
     "position_ids_from_packed",
     "PosEncoding",
@@ -184,12 +174,7 @@ def test_subpackage_exports_available_at_root(module: ModuleType) -> None:
     [
         (
             sequence,
-            (
-                "packed_batch_size",
-                "packed_to_padded",
-                "padded_to_key_padding_mask",
-                "padded_to_packed",
-            ),
+            ("PaddedTensor", "PackedTensor", "AllValid", "materialize_padding_mask"),
         ),
         (encoder, ("TransformerEncoderBase",)),
         (decoder, ("TransformerDecoderBase",)),

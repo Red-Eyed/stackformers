@@ -34,7 +34,7 @@ boundaries suitable for separate C++ ONNX Runtime sessions:
 1. Eager PyTorch calls `model(source, target)` with the existing Stackformers API.
 2. `encoder.onnx` runs once and returns encoder memory.
 3. `decoder_cross_cache.onnx` consumes that memory once and returns one dense cross-attention K/V
-   cache plus the context mask.
+   cache plus the context values, mask, and positions.
 4. `cached_decoder.onnx` consumes one target token, the cross cache, a required growing self cache,
    and `step_i`; it returns the decoder output and the self cache for the next call.
 
@@ -48,7 +48,8 @@ The ONNX tensors have explicit names suitable for equivalent C++ `Ort::Value` ma
 
 - Encoder inputs: `source_x`, `source_mask`, `source_positions`.
 - Encoder outputs and cache-builder inputs: `memory_x`, `memory_mask`, `memory_positions`.
-- Cache outputs and cached-decoder inputs: `cross_kv_cache`, `context_mask`.
+- Cache outputs and cached-decoder inputs: `cross_kv_cache`, `context_x`, `context_mask`,
+  `context_positions`.
 - Other cached-decoder inputs: `target_x`, `target_mask`, `target_positions`, `self_kv_cache`,
   `step_i`.
 - Cached-decoder outputs: `decoder_output`, `self_kv_cache_out`.

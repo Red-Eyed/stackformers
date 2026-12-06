@@ -11,12 +11,13 @@ from stackformers.attention.config import SelfAttentionConfig
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.config import RoPE1DConfig
 from stackformers.positional.rope1d import RotaryEmbedding1D
-from stackformers.sequence import PaddedInput, SequenceInput, make_packed_input, make_padded_input
 from tests.conftest import atol
 from tests.export_utils import ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.attention.masking import SelfAttentionMask
+    from stackformers.sequence import PaddedTensor, SequenceInput
 
 
 @pytest.fixture(params=[1, 2, 4])
@@ -140,7 +141,7 @@ def onnx_source(request: pytest.FixtureRequest) -> SelfAttention:
 
 
 @pytest.fixture
-def onnx_query() -> PaddedInput:
+def onnx_query() -> PaddedTensor:
     """Trace a non-singleton query with a partially padded document."""
     return make_padded_input(
         torch.randn(2, 3, 32), torch.tensor([[True, True, True], [True, True, False]])
@@ -152,7 +153,7 @@ def onnx_query() -> PaddedInput:
 @pytest.mark.parametrize("pack_weights", [False, True], ids=["ordinary-weights", "packed-weights"])
 def test_onnx_export(
     onnx_source: SelfAttention,
-    onnx_query: PaddedInput,
+    onnx_query: PaddedTensor,
     shape_mode: ExportShapeMode,
     opset_version: int,
     pack_weights: bool,
