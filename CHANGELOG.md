@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc9]
+
+### Backwards Incompatible Changes
+
+- Remove deprecated sequence metadata records, input aliases, and compatibility
+  helpers. Use `PaddedTensor` and `PackedTensor`, their factory and conversion
+  methods, and their stored validity, boundaries, and positions instead.
+- Carry the original context tensor record in decoder cross-attention caches
+  instead of separate legacy sequence metadata.
+
+### Bug Fixes
+
+- Enable optimized direct spatial ONNX export by emitting a standard ONNX subgraph
+  for packed token indices, avoiding the exporter's invalid `repeat_interleave`
+  rewrite. Native PyTorch execution is unchanged. Export tensor adapters directly;
+  conversion of pre-captured `ExportedProgram` graphs bypasses this lowering and
+  can still encounter the upstream optimizer failure.
+
 ## [6.0.0rc8]
 
 ### Backwards Incompatible Changes

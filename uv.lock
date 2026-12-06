@@ -1045,7 +1045,7 @@ wheels = [
 
 [[package]]
 name = "stackformers"
-version = "6.0.0rc8"
+version = "6.0.0rc9"
 source = { editable = "." }
 dependencies = [
     { name = "beartype" },
