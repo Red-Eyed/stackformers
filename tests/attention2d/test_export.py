@@ -96,13 +96,13 @@ def test_onnx_runtime(
     }
     shapes = (dimensions, dimensions) if dynamic else None
     with torch.no_grad():
-        exported = torch.export.export(
+        program = torch.onnx.export(
             layer,
             source,
             dynamic_shapes=shapes,
-            prefer_deferred_runtime_asserts_over_guards=True,
+            opset_version=opset,
+            optimize=True,
         )
-        program = torch.onnx.export(exported, opset_version=opset, optimize=False)
         assert isinstance(program, torch.onnx.ONNXProgram)
         assert program.model.opset_imports[""] == opset
         batch = source[0].shape[0]

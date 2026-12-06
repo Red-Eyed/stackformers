@@ -1029,3 +1029,38 @@ four spatial compositions, and opsets 18–25. On the indexed two-sample example
 feature and position tensor identity is preserved, and partition profiling contains
 only arange, empty, and resize_ for boundary allocation. The local proof is saved in
 work_dir/rc7_partition_proof.json. These checks do not establish GPU throughput.
+
+
+## Optimized packed spatial ONNX exports
+
+Enabling exporter optimization reproduced an invalid dynamic spatial graph: ONNX
+Script's ReshapeReshape rewrite left dangling shape inputs inside the
+repeat_interleave lowering. Disabling the exporter optimizer avoided the failure
+but also disabled useful exporter fusions.
+
+An internal onnx_lowering decorator keeps the original repeat_interleave native
+implementation and emits a standard ONNX subgraph only during direct ONNX capture.
+Exported packed indices come from label changes scattered at nonempty sequence
+starts and cumulatively summed across token positions. Nonempty starts are unique,
+and label jumps preserve batch numbering across leading, interior, and trailing
+empty sequences. A sentinel slot handles entirely empty inputs. This avoids both
+the broken lowering and scatter reductions that prevent legacy opset conversion.
+Existing einops layout transformations, native eager/compiled/torch.export
+execution, attention equations, and kernel routing remain unchanged. No installed
+dependencies are patched, and callers need no translation tables or registration.
+
+Spatial export tests and examples now use direct torch.onnx.export with
+optimize=True. A pre-captured ExportedProgram cannot reselect Python branches and
+can still hit the upstream optimizer bug; this workaround applies to direct export.
+Regression coverage checks empty sequences with int32/int64 boundaries, full-graph
+compilation with dynamic-output capture, and optimized dynamic ONNX execution.
+These changes address export correctness; target-device latency and CUDA execution
+remain unmeasured.
+
+Validation includes all 256 static/dynamic spatial exports at opsets 18–25 with
+optimize=True, required module coverage, and 1,622 isolated root-level integration
+tests. Formatting, lint, and Pyrefly pass. Optional coverage has 107 passes and 252
+expected failures. Four opset-15 RoPE2D/RoPEND conversion failures reproduce on the
+untouched committed baseline; they remain outside this fix. The lowered packed
+index graph passes the ONNX checker, contains only standard ai.onnx operators, and
+preserves runtime indices when empty-sequence placement changes.

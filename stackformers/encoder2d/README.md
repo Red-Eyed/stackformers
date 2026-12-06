@@ -71,9 +71,9 @@ Spatial execution is packed-only. Any hardware-specific SDPA fallback remains
 inside the unchanged existing 1D backend. Window alignment is ordinary zero
 padding, without attention masks. Tensor I/O export adapters preserve packed
 execution inside the model. Static and dynamic spatial ONNX Runtime parity is
-tested at opsets 18–25, including arbitrary supplied positions. Use
-`prefer_deferred_runtime_asserts_over_guards=True` for capture and `optimize=False`
-for ONNX conversion with the installed exporter, as described in the
+tested at opsets 18–25, including arbitrary supplied positions. Export the tensor
+adapter directly with `torch.onnx.export(..., optimize=True)` so the internal
+symbolic lowerings run during capture, as described in the
 [spatial attention export guide](../attention2d/README.md#onnx-export).
 Partition reuse removes repeated preparation, but real speed depends on the target
 kernel and workload. CPU fallback costs must be included in Mac measurements.
