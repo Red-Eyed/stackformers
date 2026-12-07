@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc10]
+
+### Backwards Incompatible Changes
+
+- Remove `PackedTensor2d.align()` and the constructors' `alignment=` argument.
+  Pass logical grids to `PackedTensor2d.from_list()` or `from_tensor()` and
+  configure window sizes on the spatial layers. Layers derive the required padding.
+- Require 1D encoders inside `WindowEncoderStage2d` to preserve token correspondence
+  under permutations within a window. Use position encodings based on supplied
+  coordinates when stages share a Morton layout.
+
+### Improvements
+
+- Pack compatible nested rectangular windows once in generalized Morton order.
+  `Encoder2d` shares that order through attention and single-query pooling and
+  restores the logical output grids with a batched gather.
+- Accept `nn.Linear` directly as a tokenwise channel projection in `Encoder2d`.
+- Verify optimized ONNX export and ONNX Runtime parity for the shared layout
+  at opsets 18–25 with dynamic height and width and arbitrary absolute positions.
+
 ## [6.0.0rc9]
 
 ### Backwards Incompatible Changes
