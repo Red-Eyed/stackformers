@@ -10,7 +10,19 @@ norm. It accepts and returns a packed spatial record, so consumers retain both
 features and position metadata. `Encoder2dLike` and `SpatialTransform2d` provide
 structural contracts for alternate encoders and stages.
 
-## Shared window preparation
+## Shared Morton order
+
+`Encoder2d` derives a generalized Morton order from its attention windows and
+single-query pooling stages. A compatible schedule has origin-aligned rectangular
+windows that nest after converting their dimensions to the input grid scale.
+The encoder pads and packs once to the outer tile. Attention reads contiguous
+windows at every level, and pooling emits its queries directly in the order needed
+by subsequent stages. The encoder crops temporary padding at the output.
+
+Use `PackedTensor2d.from_list` or `from_tensor` to supply the grids. Window sizes
+belong on the layers. Use `nn.Linear` directly as an encoder stage for a tokenwise
+channel projection. Standalone layers and schedules with crossing windows,
+multi-query pooling, or custom spatial transforms prepare windows locally.
 
 `WindowEncoderStage2d` aligns and partitions once, invokes an existing 1D encoder,
 and restores the original grid slots once. Existing 1D blocks own residuals,
@@ -32,27 +44,16 @@ Those choices remain in composition rather than flags inside the stage adapter.
 Construct independent block instances unless parameter sharing is intentional.
 
 The injected 1D encoder must preserve feature width, token count, and window
-boundaries. A shape change is rejected before reassembly. Windows are zero-aligned;
-added slots participate in attention. Preparation and its inverse are local to each
-forward call; no persistent topology or autograd cache is introduced.
-Each window is an actual rectangular spatial tile stored contiguously. When the
-input's stored `window_size` matches the stage, partitioning only creates cumulative
-lengths and borrows features and positions unchanged. All blocks in the stage reuse
-that layout. Constructor `alignment=` or `PackedTensor2d.align(...)` prepares reusable
-window-order storage outside the encoder. Matching prepared residual blocks,
-pooling, and final normalization do not repack feature or position buffers.
-
-An unprepared input or a different window shape triggers packing in the preparation
-helper. Pooling stores its output in query-tile order; a following stage with a
-different window shape may need repacking. `Encoder2d` itself only invokes its stages
-and final norm. It does not independently pack, unpack, or reorder tokens.
+boundaries. Its output must follow any permutation of its inputs within a window
+so the same stage works in Morton order. A shape change is rejected before
+reassembly. Boundary windows include zero-valued padding. The shared layout keeps
+that padding in place and restores its zeros where needed between stages.
 
 ## Tokenwise operations and registration
 
 Norm and feed-forward collaborators operate independently on each token. Packed
 features are viewed as `[1,nt,d]` for these existing contracts, then restored to
-`[nt,d]`. No validity masks, sanitizing copies, or intermediate sequence records
-are needed. Attention receives the existing 1D `PackedTensor` representation.
+`[nt,d]`. Attention receives the existing 1D `PackedTensor` representation.
 
 The encoder registers ordered stages as `layer_0`, `layer_1`, and so on. Its
 `layers` property resolves the live module registry so `set_submodule` changes

@@ -8,6 +8,7 @@ import torch
 import torch.nn as nn
 from einops import rearrange
 
+from stackformers.attention2d.layout import MortonOrder2d
 from stackformers.attention2d.windows import validate_window
 
 if TYPE_CHECKING:
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
     from jaxtyping import Float
     from torch import Tensor
 
+    from stackformers.attention2d.protocols import WindowCoordinates
+    from stackformers.attention2d.sequence import PackedTensor2d
     from stackformers.sequence import PackedTensor
 
 
@@ -23,6 +26,21 @@ def accumulation_positions(positions: Float[Tensor, "... c"]) -> Float[Tensor, "
     """Promote half precision while retaining supplied float64 coordinate information."""
     dtype = torch.float64 if positions.dtype == torch.float64 else torch.float32
     return positions.to(dtype=dtype)
+
+
+def prepare_window_coordinates(
+    coordinates: WindowCoordinates,
+    input: PackedTensor2d,
+    context: PackedTensor,
+    window: tuple[int, int],
+) -> tuple[PackedTensor, Callable[[PackedTensor], PackedTensor]]:
+    """Measure adjacency in grid order while keeping attention tokens in Morton order."""
+    if isinstance(coordinates, NormalizedWindowCoordinates) and input.inner_windows:
+        levels = (input.window_size, *input.inner_windows)
+        local = levels[levels.index(window) :]
+        if len(local) > 1:
+            return coordinates._packed(context, MortonOrder2d(local))
+    return coordinates.packed(context)
 
 
 class AbsolutePositions(nn.Module):
@@ -53,6 +71,14 @@ class NormalizedWindowCoordinates(nn.Module):
         self, context: PackedTensor
     ) -> tuple[PackedTensor, Callable[[PackedTensor], PackedTensor]]:
         """Bind one frame for all slots, including zero alignment padding."""
+        return self._packed(context, None)
+
+    def _packed(
+        self,
+        context: PackedTensor,
+        order: MortonOrder2d | None,
+    ) -> tuple[PackedTensor, Callable[[PackedTensor], PackedTensor]]:
+        """Use the layout inverse only for adjacent-slot spacing."""
         with torch.autocast(device_type=context.x.device.type, enabled=False):
             batch = context.cu_seqlens.shape[0] - 1
             positions = accumulation_positions(context.abs_positions)
@@ -60,7 +86,11 @@ class NormalizedWindowCoordinates(nn.Module):
             origin = positions[:, :1]
             relative = positions - origin
             center = relative.mean(dim=1, keepdim=True)
-            grid = rearrange(relative, "b (h w) c -> b h w c", h=self.window[0])
+            grid = (
+                rearrange(relative, "b (h w) c -> b h w c", h=self.window[0])
+                if order is None
+                else order.unpack(relative, self.window)
+            )
             wh, ww = self.window
             unit = positions.new_ones(positions.shape[0])
             sy = (grid[:, 1:, :, 0] - grid[:, :-1, :, 0]).abs().mean((1, 2)) if wh > 1 else unit

@@ -54,22 +54,22 @@ def test_gradients(device: torch.device) -> None:
     torch.testing.assert_close(grid.grad, torch.ones_like(grid))
 
 
-@pytest.fixture(params=[2, (2, 3)])
-def alignment(request: pytest.FixtureRequest) -> int | tuple[int, int]:
+@pytest.fixture(params=[(2, 2), (2, 3)])
+def alignment(request: pytest.FixtureRequest) -> tuple[int, int]:
     """Exercise shared and independent per-axis alignment multiples."""
-    value: int | tuple[int, int] = request.param
+    value: tuple[int, int] = request.param
     return value
 
 
 def test_align(
     grids: list[Float[Tensor, "height width d"]],
     nonuniform_positions: list[Float[Tensor, "height width 2"]],
-    alignment: int | tuple[int, int],
+    alignment: tuple[int, int],
 ) -> None:
     """Alignment preserves original values and arbitrary positions and pads both with zeros."""
     source = PackedTensor2d.from_list(grids, abs_positions=nonuniform_positions)
-    actual = source.align(alignment)
-    wh, ww = (alignment, alignment) if isinstance(alignment, int) else alignment
+    actual = source._for_window(alignment)
+    wh, ww = alignment
     positions = actual.with_features(actual.abs_positions).to_list()
     for data, points, grid, original_points in zip(
         actual.to_list(), positions, grids, nonuniform_positions, strict=True
@@ -78,21 +78,17 @@ def test_align(
         padding = (0, 0, 0, (-width) % ww, 0, (-height) % wh)
         torch.testing.assert_close(data, torch.nn.functional.pad(grid, padding))
         torch.testing.assert_close(points, torch.nn.functional.pad(original_points, padding))
-    assert actual.align(alignment) is actual
+    assert actual._for_window(alignment) is actual
 
 
-def test_constructor_alignment(
-    spatial_input: Float[Tensor, "b height width d"], alignment: int | tuple[int, int]
-) -> None:
-    """Both constructors expose the same alignment contract as the explicit helper."""
-    expected = PackedTensor2d.from_list(list(spatial_input.unbind())).align(alignment)
-    tensor = PackedTensor2d.from_tensor(spatial_input, alignment=alignment)
-    listed = PackedTensor2d.from_list(list(spatial_input.unbind()), alignment=alignment)
-    for actual in (tensor, listed):
-        torch.testing.assert_close(actual.x, expected.x)
-        torch.testing.assert_close(actual.abs_positions, expected.abs_positions)
-        assert actual.grid_shapes == expected.grid_shapes
-        torch.testing.assert_close(actual.cu_seqlens, expected.cu_seqlens)
+def test_tensor_constructor(spatial_input: Float[Tensor, "b height width d"]) -> None:
+    """Both public constructors preserve the same row-major values and grid metadata."""
+    expected = PackedTensor2d.from_list(list(spatial_input.unbind()))
+    actual = PackedTensor2d.from_tensor(spatial_input)
+    torch.testing.assert_close(actual.x, expected.x)
+    torch.testing.assert_close(actual.abs_positions, expected.abs_positions)
+    assert actual.grid_shapes == expected.grid_shapes
+    torch.testing.assert_close(actual.cu_seqlens, expected.cu_seqlens)
 
 
 def test_single_grid_borrows_input(spatial_input: Float[Tensor, "b height width d"]) -> None:
@@ -101,21 +97,10 @@ def test_single_grid_borrows_input(spatial_input: Float[Tensor, "b height width 
     assert source.x.data_ptr() == spatial_input.data_ptr()
 
 
-@pytest.mark.parametrize("invalid", [0, -1])
-def test_invalid_alignment(spatial_input: Float[Tensor, "b height width d"], invalid: int) -> None:
-    """Reject invalid multiples at every public alignment boundary."""
-    with pytest.raises(ValueError):
-        PackedTensor2d.from_tensor(spatial_input, alignment=invalid)
-    with pytest.raises(ValueError):
-        PackedTensor2d.from_list(list(spatial_input.unbind()), alignment=invalid)
-    with pytest.raises(ValueError):
-        PackedTensor2d.from_tensor(spatial_input).align(invalid)
-
-
 def test_change_window_shape(grids: list[Float[Tensor, "height width d"]]) -> None:
     """Equal-area window shapes still repack the correct spatial members and retain grid values."""
-    source = PackedTensor2d.from_list(grids, alignment=(2, 6))
-    changed = source.align((3, 4))
+    source = PackedTensor2d.from_list(grids)._for_window((2, 6))
+    changed = source._for_window((3, 4))
     assert source.window_size == (2, 6)
     assert changed.window_size == (3, 4)
     assert changed.x is not source.x
@@ -123,4 +108,4 @@ def test_change_window_shape(grids: list[Float[Tensor, "height width d"]]) -> No
         height, width = original.shape[:2]
         expected = torch.nn.functional.pad(original, (0, 0, 0, (-width) % 4, 0, (-height) % 3))
         torch.testing.assert_close(actual, expected)
-    assert changed.align((3, 4)) is changed
+    assert changed._for_window((3, 4)) is changed

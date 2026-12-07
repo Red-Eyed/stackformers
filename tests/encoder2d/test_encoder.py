@@ -5,7 +5,13 @@ import torch
 from jaxtyping import Shaped
 from torch import Tensor, nn
 
-from stackformers import Encoder2d, PackedTensor2d
+from stackformers import (
+    CrossAttnPooling2d,
+    Encoder2d,
+    NormalizedWindowCoordinates,
+    PackedTensor2d,
+    WindowSelfAttention2d,
+)
 from stackformers.attention2d import sequence, windows
 
 
@@ -62,7 +68,7 @@ def test_prepared_encoder_does_not_repack(
     encoder: Encoder2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Residual blocks, pooling, and final norm retain prepared feature order."""
-    prepared = source.align((2, 3))
+    prepared = source._for_window((2, 3))
     pack = windows.pack_grid
 
     def check_metadata_only(
@@ -83,3 +89,79 @@ def test_prepared_encoder_does_not_repack(
     output = encoder(prepared)
     assert output.window_size == (1, 2)
     assert output.grid_shapes == ((3, 6), (3, 6))
+
+
+@pytest.fixture
+def morton_stages(
+    device: torch.device,
+) -> tuple[
+    WindowSelfAttention2d,
+    CrossAttnPooling2d,
+    WindowSelfAttention2d,
+    CrossAttnPooling2d,
+    WindowSelfAttention2d,
+]:
+    """Construct two successive single-query pools with nested non-square windows."""
+
+    def attention(window: tuple[int, int]) -> WindowSelfAttention2d:
+        """Give each attention stage its own learned weights and local position frame."""
+        return WindowSelfAttention2d(8, window, 1, coordinates=NormalizedWindowCoordinates(window))
+
+    stages = (
+        attention((4, 6)),
+        CrossAttnPooling2d(8, (2, 3), (1, 1)),
+        attention((4, 4)),
+        CrossAttnPooling2d(8, (2, 2), (1, 1)),
+        attention((4, 4)),
+    )
+    for stage in stages:
+        stage.to(device=device)
+    return stages
+
+
+def test_morton_matches_independent_stages(
+    morton_stages: tuple[
+        WindowSelfAttention2d,
+        CrossAttnPooling2d,
+        WindowSelfAttention2d,
+        CrossAttnPooling2d,
+        WindowSelfAttention2d,
+    ],
+    device: torch.device,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Share one layout and preserve values, coordinates, extents and gradients across pools."""
+    grids = [torch.randn(h, w, 8, device=device, requires_grad=True) for h, w in ((17, 29), (5, 7))]
+    points = [torch.randn(*grid.shape[:2], 2, device=device) for grid in grids]
+    source = PackedTensor2d.from_list(grids, abs_positions=points)
+    expected = source
+    for stage in morton_stages:
+        expected = stage(expected)
+    model = Encoder2d(morton_stages, nn.Identity())
+    assert model._morton_order is not None
+
+    prepare = PackedTensor2d._for_window
+
+    def reject_local_pack(input: PackedTensor2d, window: tuple[int, int]) -> PackedTensor2d:
+        """Catch any per-stage feature packing after entering the Morton route."""
+        assert input is source and window == (1, 1)
+        prepared = prepare(input, window)
+        assert prepared is input
+        return prepared
+
+    monkeypatch.setattr(PackedTensor2d, "_for_window", reject_local_pack)
+    actual = model(source)
+    assert actual.grid_shapes == expected.grid_shapes
+    torch.testing.assert_close(
+        actual.with_features(actual.abs_positions).to_padded(),
+        expected.with_features(expected.abs_positions).to_padded(),
+    )
+    actual_data = actual.to_padded()
+    expected_data = expected.to_padded()
+    torch.testing.assert_close(actual_data, expected_data)
+    weights = torch.randn_like(actual_data)
+    inputs = (*grids, *model.parameters())
+    actual_grads = torch.autograd.grad((actual_data * weights).sum(), inputs, retain_graph=True)
+    expected_grads = torch.autograd.grad((expected_data * weights).sum(), inputs)
+    for actual_grad, expected_grad in zip(actual_grads, expected_grads, strict=True):
+        torch.testing.assert_close(actual_grad, expected_grad)

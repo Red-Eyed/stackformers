@@ -9,6 +9,7 @@ from torch import Tensor
 from typing_extensions import override
 
 from stackformers.attention.protocols import CrossAttn
+from stackformers.attention2d.coordinates import prepare_window_coordinates
 from stackformers.attention2d.factory import (
     build_query_positions,
     build_window_coordinates,
@@ -67,7 +68,9 @@ class CrossAttnPooling2d(nn.Module):
             raise ValueError("input channel dimension must equal dim")
         windows = partition_windows(input, self.window_size, self.output_window_size, crop=False)
         queries = self.query_positions.packed(windows.tokens, self.queries)
-        context, transform_queries = self.coordinates.packed(windows.tokens)
+        context, transform_queries = prepare_window_coordinates(
+            self.coordinates, input, windows.tokens, self.window_size
+        )
         attention_queries = transform_queries(queries)
         attended = self.attention(attention_queries, context)
         return windows.merge(queries._replace(x=attended))

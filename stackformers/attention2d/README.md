@@ -7,7 +7,7 @@ and restore spatial layout. There is one execution path. Kernel selection,
 ```python
 from stackformers import PackedTensor2d, WindowSelfAttention2d, CrossAttnPooling2d
 
-source = PackedTensor2d.from_list(grids, abs_positions=positions, alignment=4)
+source = PackedTensor2d.from_list(grids, abs_positions=positions)
 attention = WindowSelfAttention2d(96, window_size=(4, 4), num_heads=4)
 pooling = CrossAttnPooling2d(96, window_size=(4, 4), output_window_size=(2, 2))
 output = pooling(attention(source))
@@ -18,32 +18,26 @@ output = pooling(attention(source))
 Every input sample is a complete rectangle. `PackedTensor2d` concatenates features
 and absolute positions with known `grid_shapes`, per-sample `cu_seqlens`,
 `spatial_shapes`, integer `grid_indices`, and `max_spatial_shape`. `window_size`
-records its rectangular storage order; `(1,1)` is ordinary row-major storage.
+records the outer tile and `inner_windows` records smaller nested tiles.
+`(1,1)` without inner windows is ordinary row-major storage.
 Supplied `abs_positions` can be nonuniform. Logical grid rows and columns determine
 window membership independently of position values. Omitted positions default to
 regular row/column coordinates. Constructors validate external inputs; direct
 record construction trusts metadata, including storage order.
 
-Preparation zero-aligns each rectangle to complete windows, like convolution
-padding. Synthetic feature and position slots are zero and participate in
-attention. There are no spatial masks, excluded slots, neighbor searches, or sorts.
-`source.align(n)` rounds both grid axes up to multiples of `n` and packs each `n×n`
-window contiguously; a tuple selects rectangular window dimensions. Both
-constructors accept the same `alignment=` option. Features, positions, and integer
-grid indices follow the same window order. Matching prepared records are returned
-unchanged. The default alignment of one retains row-major storage.
+Each layer derives its padding from its input window. Synthetic feature and
+position slots are zero and participate in attention. Matching windows borrow
+their feature and position buffers and create device-side sequence boundaries.
+Two 8×8 samples prepared for 4×4 windows have sample boundaries `[0,64,128]`;
+attention uses `[0,16,32,48,64,80,96,112,128]` over those same buffers.
 
-Partitioning returns an existing 1D `PackedTensor` and a bound merge operation.
-Each sequence contains the `wh*ww` tokens of an actual rectangular tile. For matching
-prepared storage, partitioning borrows the exact feature and position tensors and
-creates device-side int32 boundaries, matching native `varlen_attn`. For example,
-two 8×8 samples prepared for 4×4 windows use sample boundaries `[0,64,128]` and
-attention boundaries `[0,16,32,48,64,80,96,112,128]` over the same buffers.
-
-Initial packing may move data. Changing the window shape may require repacking,
-even when the new window has the same area. Layers automatically prepare other
-layouts; use constructor `alignment=` or call `align(...)` once before repeated
-matching-window layers to keep that preparation outside their execution.
+For a compatible sequence of layers, `Encoder2d` derives a generalized Morton
+order and prepares the layout once. It recursively groups rectangular tiles.
+Each declared window remains contiguous, so changing the window uses new
+boundaries over the same feature order. Absolute positions travel with the
+features. The shared order is chosen for window contiguity. Ordinary Morton
+order is the special case that bisects square tiles along both axes.
+Standalone layers prepare their own windows when the input layout differs.
 
 The bound inverse restores each grid without discovering its topology from device
 tensors. Self-attention retains matching prepared storage; for other inputs it

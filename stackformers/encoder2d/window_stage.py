@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import torch.nn as nn
 from typing_extensions import override
 
+from stackformers.attention2d.coordinates import prepare_window_coordinates
 from stackformers.attention2d.protocols import WindowCoordinates
 from stackformers.attention2d.sequence import PackedTensor2d
 from stackformers.attention2d.windows import partition_windows, validate_window
@@ -16,6 +17,8 @@ class WindowEncoderStage2d(nn.Module):
 
     The encoder owns its attention, normalization topology, and feed-forward modules.
     Every block must preserve window boundaries and use the prepared coordinates.
+    The 1D encoder must be equivariant to token permutations within a window,
+    since compatible encoder stages can share generalized Morton order.
     Preparation is local to each forward call; no topology or autograd state is cached.
     """
 
@@ -36,7 +39,9 @@ class WindowEncoderStage2d(nn.Module):
     def forward(self, input: PackedTensor2d) -> PackedTensor2d:
         """Prepare one packed partition for all blocks and restore absolute output positions."""
         windows = partition_windows(input, self.window_size, self.window_size, crop=True)
-        context, _ = self.coordinates.packed(windows.tokens)
+        context, _ = prepare_window_coordinates(
+            self.coordinates, input, windows.tokens, self.window_size
+        )
         encoded = self.encoder(context)
         if encoded.shape != windows.tokens.x.shape:
             raise ValueError("stage encoder must preserve token count and channel width")

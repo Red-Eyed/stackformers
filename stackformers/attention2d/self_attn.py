@@ -6,6 +6,7 @@ import torch.nn as nn
 from typing_extensions import override
 
 from stackformers.attention.protocols import SelfAttn
+from stackformers.attention2d.coordinates import prepare_window_coordinates
 from stackformers.attention2d.factory import build_window_coordinates, build_window_self_attention
 from stackformers.attention2d.protocols import WindowCoordinates
 from stackformers.attention2d.sequence import PackedTensor2d
@@ -48,7 +49,7 @@ class WindowSelfAttention2d(nn.Module):
             raise ValueError("input channel dimension must equal dim")
         windows = partition_windows(input, self.window_size, self.window_size, crop=True)
         tokens = windows.tokens
-        context, _ = self.coordinates.packed(tokens)
+        context, _ = prepare_window_coordinates(self.coordinates, input, tokens, self.window_size)
         attended = self.attention(context)
         return windows.merge(tokens._replace(x=attended))
 

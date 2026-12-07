@@ -5,15 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 import torch
-from einops import rearrange
 from torch import Tensor
 
+from stackformers.attention2d.layout import pack_grid, unpack_grid
+from stackformers.attention2d.layout import validate_window as validate_window
+from stackformers.attention2d.sequence import _MortonPadding
 from stackformers.sequence import PackedTensor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from jaxtyping import Int, Shaped
+    from jaxtyping import Int
 
     from stackformers.attention2d.sequence import PackedTensor2d
 
@@ -37,34 +39,39 @@ class PackedWindows(NamedTuple):
     merge: Callable[[PackedTensor], PackedTensor2d]
 
 
-def validate_window(window: tuple[int, int]) -> None:
-    """Reject nonpositive spatial extents before constructing a layer."""
-    if len(window) != 2 or any(
-        isinstance(size, bool) or not isinstance(size, int) or size <= 0 for size in window
-    ):
-        raise ValueError("window sizes must contain two positive integers")
+def _borrow_window_view(input: PackedTensor2d, window: tuple[int, int]) -> PackedTensor:
+    """Expose a known contiguous tile level without validating or copying its buffers."""
+    area = window[0] * window[1]
+    boundaries = sequence_boundaries(input.x.shape[0] // area, area, input.x.device)
+    return PackedTensor(input.x, boundaries, area, input.abs_positions)
 
 
-def pack_grid(
-    grid: Shaped[Tensor, "height width d"], window: tuple[int, int]
-) -> Shaped[Tensor, "nt d"]:
-    """Place complete rectangular windows consecutively, preserving slots within each window."""
-    return rearrange(
-        grid, "(rows wh) (cols ww) d -> (rows cols wh ww) d", wh=window[0], ww=window[1]
-    )
-
-
-def unpack_grid(
-    values: Shaped[Tensor, "nt d"], shape: tuple[int, int], window: tuple[int, int]
-) -> Shaped[Tensor, "height width d"]:
-    """Restore a grid from its declared window order, including during shape capture."""
-    return rearrange(
-        values,
-        "(rows cols wh ww) d -> (rows wh) (cols ww) d",
-        rows=shape[0] // window[0],
-        cols=shape[1] // window[1],
-        wh=window[0],
-        ww=window[1],
+def _merge_morton_pool(
+    input: PackedTensor2d,
+    output: PackedTensor,
+    window: tuple[int, int],
+    padding: _MortonPadding,
+) -> PackedTensor2d:
+    """Project the input tile order one resolution down for one query per window."""
+    wh, ww = window
+    area = wh * ww
+    shapes = tuple((h // wh, w // ww) for h, w in input.grid_shapes)
+    logical = tuple(((h + wh - 1) // wh, (w + ww - 1) // ww) for h, w in padding.logical_shapes)
+    levels = (input.window_size, *input.inner_windows)
+    projected = tuple((h // wh, w // ww) for h, w in levels[: levels.index(window) + 1])
+    stride = input.grid_indices.new_tensor(window)
+    invalid = padding.invalid[::area]
+    return type(input)(
+        output.x,
+        input.cu_seqlens // area,
+        (input.max_spatial_shape[0] // wh, input.max_spatial_shape[1] // ww),
+        input.spatial_shapes // stride,
+        input.grid_indices[::area] // stride,
+        output.abs_positions.masked_fill(invalid[:, None], 0),
+        shapes,
+        projected[0],
+        projected[1:],
+        _MortonPadding(logical, invalid),
     )
 
 
@@ -76,10 +83,21 @@ def partition_windows(
     Matching prepared window storage is borrowed unchanged. Other layouts are
     aligned and packed once before boundaries can describe contiguous windows.
     """
-    aligned = input.align(window)
-    area = window[0] * window[1]
-    boundaries = sequence_boundaries(aligned.x.shape[0] // area, area, input.x.device)
-    tokens = PackedTensor(aligned.x, boundaries, area, aligned.abs_positions)
+    padding = input.padding
+    if isinstance(padding, _MortonPadding):
+        values = input.x.masked_fill(padding.invalid[:, None], 0)
+        tokens = _borrow_window_view(input.with_features(values), window)
+
+        def merge_morton(output: PackedTensor) -> PackedTensor2d:
+            """Retain generalized Morton order across attention and pooling."""
+            if crop:
+                return input.with_features(output.x)
+            return _merge_morton_pool(input, output, window, padding)
+
+        return PackedWindows(tokens, merge_morton)
+
+    aligned = input._for_window(window)
+    tokens = _borrow_window_view(aligned, window)
     output_shapes = tuple(
         (height // window[0] * output_window[0], width // window[1] * output_window[1])
         for height, width in aligned.grid_shapes

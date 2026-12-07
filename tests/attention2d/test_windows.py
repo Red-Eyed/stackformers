@@ -60,12 +60,12 @@ def test_invalid_window(window: tuple[int, int]) -> None:
 
 def test_pre_aligned_storage_is_borrowed(grids: list[Float[Tensor, "height width d"]]) -> None:
     """Native packed partitioning changes only boundaries when alignment is already satisfied."""
-    source = PackedTensor2d.from_list(grids, alignment=(2, 3))
+    source = PackedTensor2d.from_list(grids)._for_window((2, 3))
     windows, merge = partition_windows(source, (2, 3), (2, 3), crop=True)
     assert windows.x is source.x
     assert windows.abs_positions is source.abs_positions
     assert windows.cu_seqlens.dtype == torch.int32
-    assert source.align((2, 3)) is source
+    assert source._for_window((2, 3)) is source
     assert merge(windows).x is source.x
 
 
@@ -92,7 +92,7 @@ def test_rectangular_membership(
 ) -> None:
     """Prepared windows borrow buffers and contain the exact spatial slices of their own sample."""
     positions = torch.cat((indexed_input * 3, indexed_input * -2 + 11), dim=-1).float()
-    source = PackedTensor2d.from_tensor(indexed_input, abs_positions=positions, alignment=window)
+    source = PackedTensor2d.from_tensor(indexed_input, abs_positions=positions)._for_window(window)
     windows, _ = partition_windows(source, window, window, crop=True)
     assert source.cu_seqlens.tolist() == [0, 64, 128]
     assert windows.x is source.x
@@ -113,7 +113,7 @@ def test_rectangular_membership(
 
 def test_pool_merge_borrows_query_buffers(indexed_input: Float[Tensor, "b height width d"]) -> None:
     """Pooling attaches output layout metadata without rearranging attention output or positions."""
-    source = PackedTensor2d.from_tensor(indexed_input, alignment=4)
+    source = PackedTensor2d.from_tensor(indexed_input)._for_window((4, 4))
     _, merge = partition_windows(source, (4, 4), (2, 2), crop=False)
     values = indexed_input.flatten(0, 2)[:32]
     positions = torch.cat((values, values + 10), dim=-1).float()
@@ -127,7 +127,7 @@ def test_pool_merge_borrows_query_buffers(indexed_input: Float[Tensor, "b height
 
 def test_compiled_prepared_storage(indexed_input: Float[Tensor, "b height width d"]) -> None:
     """Compiled partitioning also borrows prepared feature and position buffers unchanged."""
-    source = PackedTensor2d.from_tensor(indexed_input, alignment=4)
+    source = PackedTensor2d.from_tensor(indexed_input)._for_window((4, 4))
 
     def partition(input: PackedTensor2d) -> PackedTensor:
         """Expose the attention sequences without returning their Python inverse closure."""

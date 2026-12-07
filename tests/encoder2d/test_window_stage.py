@@ -128,7 +128,7 @@ def test_prepared_stage_does_not_repack(
     stage: WindowEncoderStage2d, source: PackedTensor2d, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All injected blocks share prepared buffers without invoking packing or unpacking."""
-    prepared = source.align((2, 3))
+    prepared = source._for_window((2, 3))
 
     def reject_conversion(*args: object, **kwargs: object) -> Tensor:
         """Fail if a stage attempts to change the existing rectangular storage order."""
