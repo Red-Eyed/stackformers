@@ -76,6 +76,11 @@ config = TypeAdapter(FeedForwardConfig).validate_json('{"kind":"swiglu","dim":19
 feed_forward = config.build()
 ```
 
+The factory functions accept structural config protocols such as `FeedForwardSpec`. An
+application can define its own config with a readable `kind` and a compatible `build()`
+method, then pass it to the factory. If the application reads that config from JSON, it
+can include the new variant in its own Pydantic union.
+
 `PaddedTensor | PackedTensor` represents the input layout, and structural protocols let custom
 components integrate without inheriting a library base class. Compile/export support is
 path-specific; see the [compatibility guide](compatibility.md).

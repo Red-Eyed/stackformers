@@ -3,8 +3,8 @@
 ## Composition
 
 Users either assemble an encoder or decoder from injected modules or build a preset from a
-Pydantic config. Pydantic selects concrete config variants when reading JSON. Each variant
-builds its module, and the preset supplies any collaborators through the owning factory.
+Pydantic config. Pydantic selects concrete config variants when reading JSON. The factories
+accept structural config protocols and supply collaborators to each config's `build()` method.
 The assembled layers call structural protocols for attention, feed-forward computation, and
 normalization. This lets a component change within its own execution and configuration
 boundaries while presets keep the same wiring.

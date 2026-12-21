@@ -18,7 +18,7 @@ from stackformers.feedforward.hardswish_glu import HardSwishGLU
 from stackformers.feedforward.packed_geglu import PackedGEGLU
 from stackformers.feedforward.packed_hardswish_glu import PackedHardSwishGLU
 from stackformers.feedforward.packed_swiglu import PackedSwiGLU
-from stackformers.feedforward.protocols import FeedForward
+from stackformers.feedforward.protocols import FeedForward, FeedForwardSpec
 from stackformers.feedforward.relu_squared import ReluSquaredFF
 from stackformers.feedforward.swiglu import SwiGLU
 
@@ -31,6 +31,7 @@ __all__ = [
     "PackedSwiGLU",
     "FeedForward",
     "FeedForwardConfig",
+    "FeedForwardSpec",
     "GEGLU",
     "GEGLUConfig",
     "GELUFFN",

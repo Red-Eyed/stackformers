@@ -35,13 +35,13 @@ result of the first.
 ## Construction and extension
 
 Pydantic uses `kind` to validate JSON against a concrete config. Each config's `build()` method
-constructs its module. `build_ff(config)` delegates to that method, including when called by a
-preset.
+constructs its module. `build_ff(config)` accepts any config that satisfies `FeedForwardSpec`
+and delegates to its `build()` method, including when called by a preset.
 
 To add a built-in variant, implement the `FeedForward` protocol structurally, define a config
 with its own `kind` and `build()` method, and include the config in `FeedForwardConfig`. An
-application can include its own config in its own discriminated union and use the same
-`config.build()` call after validation.
+application can include a custom config in its own discriminated union and pass the validated
+config to `build_ff`.
 
 ## Optional dimension rounding
 

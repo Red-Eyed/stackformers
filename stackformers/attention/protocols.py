@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from torch import Tensor
 
     from stackformers.attention.masking import CrossAttentionMask, SelfAttentionMask
+    from stackformers.positional.protocols import PosEncoding
     from stackformers.sequence import PackedTensor, PaddedTensor, SequenceInput
 
 
@@ -59,3 +60,32 @@ class CrossAttn(Protocol):
     ) -> Tensor:
         """Attend between packed batches with the same document count."""
         ...
+
+
+class AttnBiasSpec(Protocol):
+    """Tagged configuration that builds an attention bias."""
+
+    @property
+    def kind(self) -> str: ...
+
+    def build(self) -> AttnBias: ...
+
+
+class SelfAttnSpec(Protocol):
+    """Tagged configuration that builds self-attention with injected collaborators."""
+
+    @property
+    def kind(self) -> str: ...
+
+    def build(
+        self, pos_encoding: PosEncoding, attn_bias: AttnBias | None = None, /
+    ) -> SelfAttn: ...
+
+
+class CrossAttnSpec(Protocol):
+    """Tagged configuration that builds cross-attention with an injected positional encoding."""
+
+    @property
+    def kind(self) -> str: ...
+
+    def build(self, pos_encoding: PosEncoding, /) -> CrossAttn: ...

@@ -5,22 +5,24 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from stackformers.attention.config import (
-        AttnBiasConfig,
-        CrossAttentionVariantConfig,
-        SelfAttentionVariantConfig,
+    from stackformers.attention.protocols import (
+        AttnBias,
+        AttnBiasSpec,
+        CrossAttn,
+        CrossAttnSpec,
+        SelfAttn,
+        SelfAttnSpec,
     )
-    from stackformers.attention.protocols import AttnBias, CrossAttn, SelfAttn
     from stackformers.positional.protocols import PosEncoding
 
 
-def build_attn_bias(config: AttnBiasConfig) -> AttnBias:
+def build_attn_bias(config: AttnBiasSpec) -> AttnBias:
     """Build the attention bias described by the config."""
     return config.build()
 
 
 def build_self_attn(
-    config: SelfAttentionVariantConfig,
+    config: SelfAttnSpec,
     pos_encoding: PosEncoding,
     attn_bias: AttnBias | None = None,
 ) -> SelfAttn:
@@ -28,6 +30,6 @@ def build_self_attn(
     return config.build(pos_encoding, attn_bias)
 
 
-def build_cross_attn(config: CrossAttentionVariantConfig, pos_encoding: PosEncoding) -> CrossAttn:
+def build_cross_attn(config: CrossAttnSpec, pos_encoding: PosEncoding) -> CrossAttn:
     """Construct the configured context KV layout directly."""
     return config.build(pos_encoding)

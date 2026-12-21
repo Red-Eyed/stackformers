@@ -96,9 +96,10 @@ Every union config type uses a `kind: Literal[...]` discriminator field so confi
 through JSON unambiguously. Define the union as an
 `Annotated[..., Field(discriminator="kind")]` alias in the same `config.py`.
 
-Each module owns its builder in a co-located `factory.py`, with the signature
-`build_*(config: *Config, ...) -> Protocol`. Presets call factories instead of instantiating
-concrete classes directly.
+Each module owns its builder in a co-located `factory.py`. Type its config parameter as the
+owning construction protocol, which exposes a readable `kind` and a `build()` method that
+returns the component protocol. Presets call factories instead of instantiating concrete
+classes directly.
 
 ## Module READMEs
 

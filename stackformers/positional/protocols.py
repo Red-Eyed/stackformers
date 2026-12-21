@@ -30,3 +30,12 @@ class PosEncoding(Protocol):
         q_positions: Float[Tensor, "nt c"],
         k_positions: Float[Tensor, "nt c"],
     ) -> tuple[Float[Tensor, "nt h dh"], Float[Tensor, "nt h dh"]]: ...
+
+
+class PosEncodingSpec(Protocol):
+    """Tagged configuration that builds a positional encoding."""
+
+    @property
+    def kind(self) -> str: ...
+
+    def build(self) -> PosEncoding: ...
