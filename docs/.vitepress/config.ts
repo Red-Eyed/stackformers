@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress'
 
 const repository = 'https://github.com/Red-Eyed/stackformers'
+const docsDirectory = new URL(repository + '/blob/main/docs/')
 
 export default defineConfig({
   title: 'Stackformers',
@@ -12,9 +13,13 @@ export default defineConfig({
       markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
         const link = tokens[index]
         const href = link.attrGet('href')
-        // Source and example links leave the published docs tree.
-        if (href && /^\.\.\/(stackformers\/|examples\/|\.github\/|CHANGELOG\.md|CITATION\.cff|LICENSE)/.test(href)) {
-          link.attrSet('href', repository + '/blob/main/' + href.slice(3))
+        // Follow links that leave the published docs tree on GitHub.
+        if (href && /^\.\.?\//.test(href) && typeof env.relativePath === 'string') {
+          const source = new URL(env.relativePath, docsDirectory)
+          const destination = new URL(href, source)
+          if (!destination.href.startsWith(docsDirectory.href)) {
+            link.attrSet('href', destination.href)
+          }
         }
         return renderLink
           ? renderLink(tokens, index, options, env, renderer)
