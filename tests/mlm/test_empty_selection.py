@@ -10,7 +10,8 @@ from stackformers.mlm.config import MLMWrapperConfig
 from stackformers.mlm.head import RegressionHead
 from stackformers.mlm.head_cosine import CosineHead
 from stackformers.mlm.wrapper import MLMWrapper
-from stackformers.sequence import SequenceInput, make_padded_input, padded_to_packed
+from stackformers.sequence import SequenceInput
+from tests.sequence_helpers import make_padded_input
 
 
 class NoMasking(nn.Module):
@@ -66,7 +67,7 @@ def test_empty_wrapper_selection(
     """No selected tokens produces zero loss and does not train upstream features."""
     features = torch.randn(1, 1, 4, requires_grad=True)
     padded = make_padded_input(features, torch.full((1, 1), bool(valid_tokens)))
-    input = padded_to_packed(padded) if packed else padded
+    input = padded.to_packed() if packed else padded
     encoder = TokenEncoder()
     wrapper = MLMWrapper(MLMWrapperConfig(dim=4), masking_strategy=NoMasking(), head=head)
 

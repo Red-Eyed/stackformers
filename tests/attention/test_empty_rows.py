@@ -7,7 +7,7 @@ from stackformers.attention.config import CrossAttentionConfig
 from stackformers.attention.cross_attn import CrossAttention
 from stackformers.attention.ops import padded_sdpa
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import make_padded_input, padded_to_packed
+from tests.sequence_helpers import make_padded_input
 
 
 @pytest.mark.parametrize(
@@ -65,7 +65,7 @@ def test_cross_attention_empty_context(packed: bool) -> None:
     queries = make_padded_input(torch.randn(2, 1, 64), torch.ones(2, 1, dtype=torch.bool))
     context = make_padded_input(torch.randn(2, 2, 64), torch.tensor([[False, False], [True, True]]))
     if packed:
-        out = attention(padded_to_packed(queries), padded_to_packed(context))
+        out = attention(queries.to_packed(), context.to_packed())
     else:
         out = attention(queries, context)
     assert out[0].eq(0).all()

@@ -22,7 +22,6 @@ from stackformers.sequence import (
     PackedTensor,
     PaddedTensor,
     SequenceInput,
-    packed_to_padded,
 )
 
 if TYPE_CHECKING:
@@ -106,7 +105,7 @@ class SelfAttention(nn.Module):
             case NoAttnBias():
                 bias = None
             case _:
-                bias = self.attn_bias(packed_to_padded(input))
+                bias = self.attn_bias(input.to_padded())
         causal, window, allowed = unwrap_or_raise(
             resolve_self_mask(
                 self_attn_mask, cfg.causal, cfg.window_size, input.max_seqlen, input.x.device

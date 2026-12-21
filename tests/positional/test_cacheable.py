@@ -18,7 +18,7 @@ from stackformers.positional.config import (
     RoPENDConfig,
 )
 from stackformers.positional.factory import build_pos_encoding
-from stackformers.sequence import PaddedInput, PaddedSequence, materialize_padding_mask
+from stackformers.sequence import PaddedTensor
 
 DIM = 64
 HEADS = 2
@@ -27,7 +27,7 @@ CASES: tuple[tuple[PosEncodingConfig, int], ...] = (
     (NoPosEncodingConfig(), 1),
     (LearnedPosEncodingConfig(dim_head=DIM_HEAD, max_seq_len=8), 1),
     (RoPE1DConfig(dim_head=DIM_HEAD), 1),
-    (RoPE2DConfig(dim_head=DIM_HEAD), 2),
+    (RoPE2DConfig(dim_head=DIM_HEAD, r_min=1.0, r_max=64.0), 2),
     (RoPENDConfig(dim_head=DIM_HEAD, coords=2, r_min=0.1, r_max=10.0), 2),
 )
 
@@ -45,12 +45,12 @@ def test_cached_cross_attention_matches_joint_positional_encoding(
 ) -> None:
     """Zero-token counterpart calls preserve every built-in positional equation."""
     torch.manual_seed(0)
-    target = PaddedInput(
+    target = PaddedTensor(
         x=torch.randn(2, 3, DIM),
         mask=torch.ones(2, 3, dtype=torch.bool),
         abs_positions=_positions(2, 3, coords),
     )
-    context = PaddedInput(
+    context = PaddedTensor(
         x=torch.randn(2, 5, DIM),
         mask=torch.ones(2, 5, dtype=torch.bool),
         abs_positions=_positions(2, 5, coords),
@@ -64,6 +64,6 @@ def test_cached_cross_attention_matches_joint_positional_encoding(
     with torch.no_grad():
         expected = attention(target, context)
         cache = cached.build_cache(context)
-        actual = cached(target, cache, PaddedSequence(mask=materialize_padding_mask(context)))
+        actual = cached(target, cache, context)
 
     torch.testing.assert_close(actual, expected)

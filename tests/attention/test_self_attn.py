@@ -16,14 +16,9 @@ from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.config import RoPE1DConfig
 from stackformers.positional.none import NoPosEncoding
 from stackformers.positional.rope1d import RotaryEmbedding1D
-from stackformers.sequence import (
-    PackedInput,
-    PaddedInput,
-    make_packed_input,
-    make_padded_input,
-    materialize_padding_mask,
-)
+from stackformers.sequence import PackedTensor, PaddedTensor, materialize_padding_mask
 from tests.conftest import atol
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 
 class ConstantBias(nn.Module):
@@ -33,7 +28,7 @@ class ConstantBias(nn.Module):
         super().__init__()
         self.value = value
 
-    def __call__(self, input: PaddedInput) -> torch.Tensor:
+    def __call__(self, input: PaddedTensor) -> torch.Tensor:
         b, n = input.x.shape[:2]
         return torch.full((b, 1, n, n), self.value, device=input.x.device, dtype=input.x.dtype)
 
@@ -60,7 +55,7 @@ def self_attn_rope(device_dtype: tuple[torch.device, torch.dtype]) -> SelfAttent
 
 
 @pytest.fixture
-def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
@@ -68,7 +63,7 @@ def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
+def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor:
     device, dtype = device_dtype
     if not device.type == "cuda" or dtype not in (torch.float16, torch.bfloat16):
         pytest.skip("packed attention requires CUDA with float16 or bfloat16")
@@ -79,21 +74,21 @@ def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
 
 def test_self_attn_padded_output_shape(
     self_attn: SelfAttention,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     assert self_attn(x_pad).shape == (B, N, D)
 
 
 def test_self_attn_packed_output_shape(
     self_attn: SelfAttention,
-    x_packed: PackedInput,
+    x_packed: PackedTensor,
 ) -> None:
     assert self_attn(x_packed).shape == (NT, D)
 
 
 def test_self_attn_causal_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     config = SelfAttentionConfig(dim=D, heads=H, dim_head=DH, causal=True)
@@ -103,7 +98,7 @@ def test_self_attn_causal_shape(
 
 def test_self_attn_windowed_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     config = SelfAttentionConfig(dim=D, heads=H, dim_head=DH, window_size=4)
@@ -113,7 +108,7 @@ def test_self_attn_windowed_padded_shape(
 
 def test_self_attn_windowed_packed_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    x_packed: PackedInput,
+    x_packed: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     config = SelfAttentionConfig(dim=D, heads=H, dim_head=DH, window_size=4)
@@ -123,7 +118,7 @@ def test_self_attn_windowed_packed_shape(
 
 def test_self_attn_with_rope(
     self_attn_rope: SelfAttention,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     assert self_attn_rope(x_pad).shape == (B, N, D)
 
@@ -154,7 +149,7 @@ def test_self_attn_gqa(device_dtype: tuple[torch.device, torch.dtype]) -> None:
 @pytest.mark.parametrize("qk_norm", [False, True])
 def test_cached_self_attn_matches_full_causal_prefix(
     device_dtype: tuple[torch.device, torch.dtype],
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
     use_rope: bool,
     kv_heads: int | None,
     packed: bool,
@@ -195,13 +190,13 @@ def test_cached_self_attn_matches_full_causal_prefix(
 
     with torch.no_grad():
         for step in range(N):
-            prefix = PaddedInput(
+            prefix = PaddedTensor(
                 *(
                     tensor[:, : step + 1]
                     for tensor in (x_pad.x, materialize_padding_mask(x_pad), x_pad.abs_positions)
                 )
             )
-            token = PaddedInput(
+            token = PaddedTensor(
                 *(
                     tensor[:, step : step + 1]
                     for tensor in (x_pad.x, materialize_padding_mask(x_pad), x_pad.abs_positions)
@@ -241,7 +236,7 @@ def test_custom_bias_satisfies_protocol() -> None:
 
 def test_attn_bias_output_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     config = SelfAttentionConfig(dim=D, heads=H, dim_head=DH)
@@ -291,7 +286,7 @@ def mean_attention(device_dtype: tuple[torch.device, torch.dtype]) -> SelfAttent
 
 
 @pytest.fixture
-def mean_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def mean_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     """Use distinct document values and conspicuous padding to expose visibility leaks."""
     device, dtype = device_dtype
     values = torch.tensor([[1, 3, 9], [10, 20, 999]], device=device, dtype=dtype)
@@ -311,13 +306,12 @@ def mean_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 )
 def test_runtime_self_visibility(
     mean_attention: SelfAttention,
-    mean_input: PaddedInput,
+    mean_input: PaddedTensor,
     mode: Literal["default", "causal", "bidirectional", "custom"],
     expected_values: list[list[float]],
     packed: bool,
 ) -> None:
     """Every mode has known means, excludes padding, and keeps packed documents separate."""
-    from stackformers.sequence import padded_to_packed
     from tests.conftest import atol
 
     mask = (
@@ -328,7 +322,7 @@ def test_runtime_self_visibility(
         if mode == "custom"
         else mode
     )
-    input = padded_to_packed(mean_input) if packed else mean_input
+    input = mean_input.to_packed() if packed else mean_input
     expected = mean_input.x.new_tensor(expected_values)[..., None].expand(-1, -1, 4)
     if packed:
         expected = expected[materialize_padding_mask(mean_input)]

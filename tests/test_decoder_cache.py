@@ -26,14 +26,10 @@ from stackformers.positional.config import RoPE1DConfig
 from stackformers.positional.rope1d import RotaryEmbedding1D
 from stackformers.presets.decoder import TransformerDecoder, plain_decoder_config
 from stackformers.result import Err, Ok
-from stackformers.sequence import (
-    PaddedInput,
-    PaddedSequence,
-    make_padded_input,
-    materialize_padding_mask,
-)
+from stackformers.sequence import PaddedTensor, materialize_padding_mask
 from tests.conftest import atol
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.norm.config import NormPlacement
@@ -49,7 +45,7 @@ class CustomDecoder(Decoder):
     """Represent an extension whose stack forward may differ from the built-in equation."""
 
 
-def _empty_self_cache(decoder: Decoder, target: PaddedInput) -> torch.Tensor:
+def _empty_self_cache(decoder: Decoder, target: PaddedTensor) -> torch.Tensor:
     """Allocate the required zero-length self K/V tensor for the first decoder call."""
     return target.x.new_zeros(
         len(decoder.layers), 2, target.x.shape[0], _kv_heads(decoder), 0, D // H
@@ -94,9 +90,9 @@ def _kv_heads(decoder: Decoder) -> int:
     return attention.config.effective_kv_heads
 
 
-def _input_to(input: PaddedInput, device: torch.device, dtype: torch.dtype) -> PaddedInput:
+def _input_to(input: PaddedTensor, device: torch.device, dtype: torch.dtype) -> PaddedTensor:
     """Move model inputs while retaining the boolean mask dtype."""
-    return PaddedInput(
+    return PaddedTensor(
         x=input.x.to(device=device, dtype=dtype),
         mask=materialize_padding_mask(input).to(device=device),
         abs_positions=input.abs_positions.to(device=device, dtype=dtype),
@@ -104,7 +100,7 @@ def _input_to(input: PaddedInput, device: torch.device, dtype: torch.dtype) -> P
 
 
 @pytest.fixture
-def decoder_inputs() -> tuple[PaddedInput, PaddedInput]:
+def decoder_inputs() -> tuple[PaddedTensor, PaddedTensor]:
     """Build deterministic-shape padded target and context inputs."""
     target = make_padded_input(
         torch.randn(B, N, D),
@@ -154,19 +150,19 @@ def custom_decoder() -> CustomDecoder:
 @pytest.mark.parametrize("missing", ["cache", "context"])
 def test_cached_layer_rejects_incomplete_cross_context(
     cached_layer: CachedDecoderLayerBase,
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     missing: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Half-present context fails before self-attention or any cache computation."""
     target, context = decoder_inputs
     cross_cache = torch.zeros(2, B, H, S, D // H) if missing != "cache" else None
-    sequence = PaddedSequence(materialize_padding_mask(context)) if missing != "context" else None
+    sequence = context if missing != "context" else None
     outcome = _cross_context(cross_cache, sequence)
     assert isinstance(outcome, Err)
     calls = Mock(side_effect=AssertionError("attention must not run before admission"))
     monkeypatch.setattr(cached_layer.self_attn, "forward", calls)
-    token = PaddedInput(
+    token = PaddedTensor(
         *(
             tensor[:, :1]
             for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -202,7 +198,7 @@ def test_custom_decoder_stack_rejected(
 @pytest.mark.parametrize("with_context", [False, True])
 @pytest.mark.parametrize("packed", [False, True])
 def test_decoder_cached_forward_matches_existing_forward(
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     norm_placement: NormPlacement,
     with_context: bool,
     packed: bool,
@@ -223,13 +219,13 @@ def test_decoder_cached_forward_matches_existing_forward(
 
     with torch.no_grad():
         for step in range(N):
-            prefix = PaddedInput(
+            prefix = PaddedTensor(
                 *(
                     tensor[:, : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
                 )
             )
-            token = PaddedInput(
+            token = PaddedTensor(
                 *(
                     tensor[:, step : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -247,7 +243,7 @@ def test_decoder_cached_forward_matches_existing_forward(
 
 
 def test_integrated_cached_model_survives_packing_round_trip(
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     device_dtype: tuple[torch.device, torch.dtype],
 ) -> None:
     """Existing executors and live caches remain usable after registered model conversion."""
@@ -263,13 +259,13 @@ def test_integrated_cached_model_survives_packing_round_trip(
 
     with torch.no_grad():
         for step, convert in enumerate((to_packed, to_unpacked)):
-            prefix = PaddedInput(
+            prefix = PaddedTensor(
                 *(
                     tensor[:, : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
                 )
             )
-            token = PaddedInput(
+            token = PaddedTensor(
                 *(
                     tensor[:, step : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -316,7 +312,7 @@ def test_decoder_cache_preserves_state_dict_contract(cache_decoder: Decoder) -> 
     assert {id(parameter) for parameter in cached_decoder.parameters()} == parameter_ids
     assert {id(parameter) for parameter in cache_builder.parameters()} < parameter_ids
     assert cache._fields == ("kv", "context")
-    assert cache.context._fields == ("mask",)
+    assert cache.context is context
     assert cache.context.mask is context.mask
     assert cache.kv.shape == (2, 2, B, _kv_heads(decoder), S, D // H)
 
@@ -335,7 +331,7 @@ def test_cache_support_does_not_add_methods_to_existing_classes() -> None:
 @pytest.mark.parametrize("packed", [False, True])
 def test_transformer_decoder_exposes_cached_path(
     packed: bool,
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """Cache wrappers compose the public preset without changing its existing API."""
     target, context = decoder_inputs
@@ -345,7 +341,7 @@ def test_transformer_decoder_exposes_cached_path(
     builder = DecoderCrossAttentionCacheBuilder(decoder)
     cached_decoder = CachedDecoderWrapper(decoder)
     self_cache = target.x.new_zeros(2, 2, B, H, 0, D // H)
-    token = PaddedInput(
+    token = PaddedTensor(
         *(
             tensor[:, :1]
             for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -367,7 +363,7 @@ def test_transformer_decoder_exposes_cached_path(
 @pytest.mark.parametrize("packed", [False, True])
 def test_decoder_cached_forward_supports_cross_attention_rope(
     packed: bool,
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """The decoder positions cross K once and cross Q on every cached step."""
     target, context = decoder_inputs
@@ -385,13 +381,13 @@ def test_decoder_cached_forward_supports_cross_attention_rope(
 
     with torch.no_grad():
         for step in range(N):
-            prefix = PaddedInput(
+            prefix = PaddedTensor(
                 *(
                     tensor[:, : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
                 )
             )
-            token = PaddedInput(
+            token = PaddedTensor(
                 *(
                     tensor[:, step : step + 1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -409,7 +405,7 @@ def test_decoder_cached_forward_supports_cross_attention_rope(
 
 
 def test_decoder_rejects_cache_for_different_layer_count(
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """A cache cannot silently pair layer-specific projections with the wrong decoder."""
     target, context = decoder_inputs
@@ -424,7 +420,7 @@ def test_decoder_rejects_cache_for_different_layer_count(
 
     with pytest.raises(ValueError, match="cross cache has 1 layers, decoder has 2"):
         cached_decoder(
-            PaddedInput(
+            PaddedTensor(
                 *(
                     tensor[:, :1]
                     for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -440,7 +436,7 @@ def test_decoder_rejects_cache_for_different_layer_count(
 @pytest.mark.parametrize("opset_version", ONNX_OPSET_CASES)
 def test_decoder_cache_builder_exports_to_onnx(
     cache_decoder: Decoder,
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     shape_mode: ExportShapeMode,
     opset_version: int,
 ) -> None:
@@ -473,7 +469,7 @@ def test_decoder_cache_builder_exports_to_onnx(
 @pytest.mark.parametrize("with_context", [False, True])
 def test_cached_decoder_exports_to_onnx(
     cache_decoder: Decoder,
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     shape_mode: ExportShapeMode,
     opset_version: int,
     with_context: bool,
@@ -485,7 +481,7 @@ def test_cached_decoder_exports_to_onnx(
     cache_builder = DecoderCrossAttentionCacheBuilder(decoder)
     cross_cache = cache_builder(context) if with_context else None
     self_cache = target.x.new_zeros(2, 2, B, _kv_heads(decoder), 2, D // H)
-    target_token = PaddedInput(
+    target_token = PaddedTensor(
         *(
             tensor[:, :1]
             for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -508,7 +504,8 @@ def test_cached_decoder_exports_to_onnx(
         shapes[tensor] = {0: batch}
     if cross_cache is not None:
         shapes[cross_cache.kv] = {2: batch, 4: context_tokens}
-        shapes[cross_cache.context.mask] = {0: batch, 1: context_tokens}
+        for tensor in cross_cache.context:
+            shapes[tensor] = {0: batch, 1: context_tokens}
     shapes[self_cache] = {2: batch, 4: past_tokens}
 
     export_and_run(
@@ -532,7 +529,7 @@ def test_cached_decoder_exports_to_onnx(
 @pytest.mark.parametrize("norm_placement", ["pre", "post", "sandwich", "reordered"])
 @pytest.mark.parametrize("packed", [False, True])
 def test_context_free_cached_decoder_compiles_and_exports(
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
     norm_placement: NormPlacement,
     packed: bool,
 ) -> None:
@@ -542,7 +539,7 @@ def test_context_free_cached_decoder_compiles_and_exports(
     if packed:
         to_packed(decoder)
     cached = CachedDecoderWrapper(decoder)
-    token = PaddedInput(
+    token = PaddedTensor(
         *(
             tensor[:, :1]
             for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)
@@ -562,13 +559,13 @@ def test_context_free_cached_decoder_compiles_and_exports(
 
 
 def test_context_free_decoder_rejects_wrong_self_cache_layer_count(
-    decoder_inputs: tuple[PaddedInput, PaddedInput],
+    decoder_inputs: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """Skipping cross-cache validation retains self-cache admission checks."""
     target, _ = decoder_inputs
     decoder = _build_decoder()
     cached = CachedDecoderWrapper(decoder)
-    token = PaddedInput(
+    token = PaddedTensor(
         *(
             tensor[:, :1]
             for tensor in (target.x, materialize_padding_mask(target), target.abs_positions)

@@ -1,6 +1,6 @@
 # Compatibility and evidence
 
-Package metadata declares Python >=3.11 and PyTorch >=2.2. Those lower bounds are
+Package metadata declares Python >=3.11 and PyTorch >=2.5. Those lower bounds are
 installation constraints, not a claim that every optional export or experimental kernel
 path works on every allowed version. The development environment may be substantially newer.
 
@@ -12,6 +12,7 @@ path works on every allowed version. The development environment may be substant
 | Padded/packed agreement | [Layout parity example](../examples/padded_and_packed.py) and [attention kernel tests](../tests/attention/test_kernels.py) | Numerical tolerance depends on dtype and backend |
 | Device and dtype coverage | [Shared device fixture](../tests/conftest.py) | CUDA cases are collected when CUDA is available |
 | Compilation and export | [Sequence](../tests/test_sequence.py) and [attention export](../tests/attention/test_sdpa_export.py) tests | Coverage applies to exercised paths and shapes |
+| Spatial ONNX Runtime execution | [Spatial export tests](../tests/attention2d/test_export.py) | Direct tensor adapters cover dynamic grid dimensions and opsets 18–25 |
 | Cached ONNX Runtime decoding | [Growing-cache integration](../tests/test_encoder_decoder_example.py) and [fixed-capacity tests](../tests/test_preallocated_decoder.py) | Opset and provider depend on the cache strategy |
 
 Run `just check` to evaluate the available local environment. Passing CPU checks does not

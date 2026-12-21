@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from jaxtyping import Float
     from torch import Tensor
 
-    from stackformers.sequence import PaddedSequence
+    from stackformers.sequence import PaddedTensor
 
 
 class CrossAttentionKVCache(NamedTuple):
@@ -23,14 +23,14 @@ class CrossAttentionKVCache(NamedTuple):
 
 
 class DecoderCrossAttentionCache(NamedTuple):
-    """Dense context cache and validity mask shared by every decoder step.
+    """Dense context cache and tensor record shared by every decoder step.
 
     The leading dimensions of ``kv`` are layer and K/V selector. Keeping every layer in one
     tensor gives ONNX Runtime C++ one required ``Ort::Value`` instead of a variable-length list.
     """
 
     kv: Float[Tensor, "layers two b kv_h s dh"]
-    context: PaddedSequence
+    context: PaddedTensor
 
 
 class DecoderStepOutput(NamedTuple):

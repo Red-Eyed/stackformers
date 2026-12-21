@@ -8,26 +8,24 @@ import torch.nn as nn
 from pydantic import ValidationError
 from torch import Tensor
 
-from stackformers.attention import self_attn
 from stackformers.attention.config import CrossAttentionConfig, SelfAttentionConfig
 from stackformers.attention.cross_attn import CrossAttention
 from stackformers.attention.layout import call_cross_attention
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.none import NoPosEncoding
 from stackformers.sequence import (
-    PackedInput,
-    PaddedInput,
-    make_padded_input,
+    PackedTensor,
+    PaddedTensor,
     materialize_padding_mask,
-    padded_to_packed,
 )
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.sequence import SequenceInput
 
 
 @pytest.fixture
-def padded_input() -> PaddedInput:
+def padded_input() -> PaddedTensor:
     """Provide uneven document lengths to expose unnecessary repadding."""
     return make_padded_input(
         torch.randn(2, 3, 64), torch.tensor([[True, True, True], [True, False, False]])
@@ -47,10 +45,10 @@ def test_attention_config_is_frozen(
 
 
 @pytest.mark.parametrize("packed_queries", [False, True])
-def test_mixed_layouts_are_rejected(padded_input: PaddedInput, packed_queries: bool) -> None:
+def test_mixed_layouts_are_rejected(padded_input: PaddedTensor, packed_queries: bool) -> None:
     """Both mixed pairs fail clearly at concrete and protocol-dispatch boundaries."""
     attention = CrossAttention(CrossAttentionConfig(dim=64, heads=1), NoPosEncoding())
-    packed = padded_to_packed(padded_input)
+    packed = padded_input.to_packed()
     queries: SequenceInput = packed if packed_queries else padded_input
     context: SequenceInput = padded_input if packed_queries else packed
     with pytest.raises(ValueError, match="matching layouts"):
@@ -61,16 +59,16 @@ def test_mixed_layouts_are_rejected(padded_input: PaddedInput, packed_queries: b
 
 
 def test_no_bias_does_not_repad_features(
-    padded_input: PaddedInput, monkeypatch: pytest.MonkeyPatch
+    padded_input: PaddedTensor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The no-bias path never materializes padded features merely to calculate no bias."""
     attention = SelfAttention(SelfAttentionConfig(dim=64, heads=1), NoPosEncoding())
     expected = attention(padded_input)[materialize_padding_mask(padded_input)]
 
-    def reject_repadding(input: PackedInput) -> PaddedInput:
+    def reject_repadding(input: PackedTensor) -> PaddedTensor:
         """Fail at the feature-allocation boundary, independently of attention backend."""
         raise AssertionError("no-bias attention must not repad input features")
 
-    monkeypatch.setattr(self_attn, "packed_to_padded", reject_repadding)
-    actual: Tensor = attention(padded_to_packed(padded_input))
+    monkeypatch.setattr(PackedTensor, "to_padded", reject_repadding)
+    actual: Tensor = attention(padded_input.to_packed())
     torch.testing.assert_close(actual, expected)

@@ -16,10 +16,11 @@ from stackformers.norm.factory import build_norm
 from stackformers.positional.config import RoPE1DConfig
 from stackformers.positional.none import NoPosEncoding
 from stackformers.positional.rope1d import RotaryEmbedding1D
-from stackformers.sequence import PaddedInput, make_padded_input
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.positional.protocols import PosEncoding
+    from stackformers.sequence import PaddedTensor
 
 B, N, D, H, DH = 2, 16, 64, 4, 16
 NUM_LAYERS = 3
@@ -53,7 +54,7 @@ def encoder(device_dtype: tuple[torch.device, torch.dtype]) -> Encoder:
 
 
 @pytest.fixture
-def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
@@ -62,7 +63,7 @@ def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 def test_encoder_output_shape(
     encoder: Encoder,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     assert encoder(x_pad).shape == (B, N, D)
 
@@ -94,7 +95,7 @@ def test_encoder_gradients(device: torch.device) -> None:
     assert x.grad is not None
 
 
-def test_encoder_runtime_masks(encoder: Encoder, x_pad: PaddedInput) -> None:
+def test_encoder_runtime_masks(encoder: Encoder, x_pad: PaddedTensor) -> None:
     """The encoder forwards causal and explicit visibility through every layer."""
     from tests.conftest import atol
 

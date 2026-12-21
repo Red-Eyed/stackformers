@@ -8,14 +8,19 @@ of global/windowed × causal/non-causal × padded/packed, and causal mask correc
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 import torch
 
 from stackformers.attention.config import SelfAttentionConfig
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import PackedInput, PaddedInput, make_packed_input, make_padded_input
 from tests.conftest import atol
+from tests.sequence_helpers import make_packed_input, make_padded_input
+
+if TYPE_CHECKING:
+    from stackformers.sequence import PackedTensor, PaddedTensor
 
 B, N, D, H, DH = 2, 16, 64, 4, 16
 NT = 10  # two packed seqs: 6 + 4
@@ -33,7 +38,7 @@ def _attn(
 
 
 @pytest.fixture
-def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     return make_padded_input(
         torch.randn(B, N, D, device=device, dtype=dtype),
@@ -42,7 +47,7 @@ def padded_input(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
+def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor:
     device, dtype = device_dtype
     if not device.type == "cuda" or dtype not in (torch.float16, torch.bfloat16):
         pytest.skip("packed attention requires CUDA with float16 or bfloat16")
@@ -56,7 +61,7 @@ def packed_input(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
 
 def test_global_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype)(padded_input).shape == (B, N, D)
@@ -64,7 +69,7 @@ def test_global_padded_shape(
 
 def test_global_causal_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, causal=True)(padded_input).shape == (B, N, D)
@@ -72,7 +77,7 @@ def test_global_causal_padded_shape(
 
 def test_global_packed_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype)(packed_input).shape == (NT, D)
@@ -80,7 +85,7 @@ def test_global_packed_shape(
 
 def test_global_causal_packed_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, causal=True)(packed_input).shape == (NT, D)
@@ -88,7 +93,7 @@ def test_global_causal_packed_shape(
 
 def test_windowed_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, window_size=4)(padded_input).shape == (B, N, D)
@@ -96,7 +101,7 @@ def test_windowed_padded_shape(
 
 def test_windowed_causal_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, window_size=4, causal=True)(padded_input).shape == (B, N, D)
@@ -104,7 +109,7 @@ def test_windowed_causal_padded_shape(
 
 def test_windowed_packed_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, window_size=4)(packed_input).shape == (NT, D)
@@ -112,7 +117,7 @@ def test_windowed_packed_shape(
 
 def test_windowed_causal_packed_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    packed_input: PackedInput,
+    packed_input: PackedTensor,
 ) -> None:
     device, dtype = device_dtype
     assert _attn(device, dtype, window_size=4, causal=True)(packed_input).shape == (NT, D)
@@ -120,7 +125,7 @@ def test_windowed_causal_packed_shape(
 
 def test_windowed_large_window_padded_shape(
     device_dtype: tuple[torch.device, torch.dtype],
-    padded_input: PaddedInput,
+    padded_input: PaddedTensor,
 ) -> None:
     """Window larger than sequence length — degenerates to global attention."""
     device, dtype = device_dtype

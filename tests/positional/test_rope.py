@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import pytest
@@ -46,7 +47,9 @@ def rope1d(device_dtype: tuple[torch.device, torch.dtype]) -> RotaryEmbedding1D:
 @pytest.fixture
 def rope2d(device_dtype: tuple[torch.device, torch.dtype]) -> RotaryEmbedding2D:
     device, dtype = device_dtype
-    return RotaryEmbedding2D(RoPE2DConfig(dim_head=DH)).to(device=device, dtype=dtype)
+    return RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, r_min=1.0, r_max=64.0)).to(
+        device=device, dtype=dtype
+    )
 
 
 def test_no_pos_encoding_passthrough(
@@ -149,7 +152,7 @@ def _grid_positions(b: int, device: torch.device, dtype: torch.dtype) -> torch.T
     return torch.stack([rows, cols], dim=-1).unsqueeze(0).expand(b, -1, -1).clone()
 
 
-def _reference_rope2d(t: torch.Tensor, positions: torch.Tensor, base: int = 10_000) -> torch.Tensor:
+def _reference_rope2d(t: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
     """Axial 2-D RoPE written directly from the definition, independent of the implementation.
 
     Rotates channel pair (i, i + dh/2) by row * w_i for the first dh/4 pairs and by col * w_i
@@ -157,7 +160,7 @@ def _reference_rope2d(t: torch.Tensor, positions: torch.Tensor, base: int = 10_0
     """
     dh = t.shape[-1]
     half, quarter = dh // 2, dh // 4
-    inv = 1.0 / (base ** (torch.arange(0, half, 2, dtype=torch.float32) / half))
+    inv = torch.exp(torch.linspace(math.log(math.pi), math.log(math.pi / 128.0), quarter))
     inv = inv.to(device=t.device)
 
     out = torch.zeros_like(t, dtype=torch.float32)
@@ -238,7 +241,7 @@ def test_rope2d_score_depends_only_on_relative_offset(
     offset: tuple[int, int],
 ) -> None:
     """The defining property: sliding a query/key pair across the grid must not move the score."""
-    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH)).to(device=device)
+    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, r_min=1.0, r_max=64.0)).to(device=device)
     q = torch.randn(1, H, 1, DH, device=device)
     k = torch.randn(1, H, 1, DH, device=device)
     d_row, d_col = offset
@@ -256,7 +259,7 @@ def test_rope2d_score_depends_only_on_relative_offset(
 
 def test_rope2d_distinct_offsets_give_distinct_scores(device: torch.device) -> None:
     """Guards the degenerate fix where every offset collapses to the same score."""
-    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH)).to(device=device)
+    rope = RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, r_min=1.0, r_max=64.0)).to(device=device)
     q = torch.randn(1, H, 1, DH, device=device)
     k = torch.randn(1, H, 1, DH, device=device)
 
@@ -505,7 +508,7 @@ def test_rope2d_grid_positions_export(
     )
 
     _export_rope(
-        RotaryEmbedding2D(RoPE2DConfig(dim_head=DH)),
+        RotaryEmbedding2D(RoPE2DConfig(dim_head=DH, r_min=1.0, r_max=64.0)),
         example_inputs,
         shape_mode,
         opset_version,

@@ -835,3 +835,232 @@ behavior, zero-width rejection, and disabled defaults remain unchanged. This is 
 Validation: repository formatting, lint, and type checks pass; 264 focused alignment,
 attention/feed-forward config, factory, and projection-packing tests pass. Runtime version
 reports 5.1.1.
+
+
+## Rectangular 2D preparation without validity masks
+
+### Observation and decision
+
+The 2D adapters already delegate attention to the existing 1D implementations.
+Their optional source-mask handling, automatic coordinate normalization, and
+sorting added preparation work beyond the requested rectangular image workflow.
+
+Remove spatial source masks and align right/bottom edges with ordinary zero
+padding. Synthetic values and positions participate in attention. Packed windows
+are prepared by direct scatter, with arithmetic sequence boundaries and a bound
+gather for self-attention or scatter for pooling. No attention backend code changes.
+Packed execution continues to use the existing variable-length backend when
+eligible; the dense compatibility path uses its existing AllValid contract.
+
+Use AbsolutePositions as the default pass-through policy, replacing the misleading
+PhysicalCoordinates name. Keep normalization opt-in and implement it through shared
+views of complete windows, without masks or neighbor search. Centroids use indexed
+reductions shared across layouts instead of token-by-query expansion. Remove
+spatial masking from tokenwise encoder adapters as well. Dense construction pads
+grids directly, and packed to_list returns rectangular views without a batch canvas.
+
+### Compatibility and measurements
+
+The 2D masks argument and dense mask field are removed. Added alignment slots now
+participate in both attention and centroid geometry. Normalization and centroid
+checkpoint revisions advance for the new complete-window contract. Ragged packed
+samples align independently, while dense processing operates on its entire common
+canvas; later dense layers can consume nonzero out-of-extent canvas outputs.
+
+On one CPU thread, for 32,768 float32 tokens with dimension 64, 8x8 windows, and
+4x4 output queries, median partition preparation changed from 1.337 to 1.117 ms
+and centroid preparation from 3.437 to 0.165 ms versus commit 001dcc0. The benchmark
+uses aligned inputs so both versions process the same source token count. Profiling
+shows no sort, searchsorted, bitwise, or masked_fill operations in the new partition
+and centroid preparation. Identity tokenwise application shares feature storage.
+These are synthetic preparation measurements, not CUDA or end-to-end throughput
+claims. Real varlen kernel latency and recognition quality remain unmeasured.
+
+### Verification
+
+Formatting, Ruff lint, and Pyrefly pass across the repository. The focused
+attention2d and encoder2d suites pass 168 tests with 6 expected failures, including
+independent numerical references, gradients, successful shared-varlen dispatch
+through a CPU test kernel, fallback dispatch, and dynamic ONNX export. No real
+CUDA kernel execution was available locally.
+
+The full suite reports 3,662 passed, 21 skipped, 258 expected failures, and four
+optional ONNX opset-15 rotary-export failures. All four failures reproduce from
+an isolated archive of commit 001dcc0 using the same environment; their requested
+opset assertion fails after exporter conversion. Attention backend and positional
+implementation files are unchanged. Logs are in the ignored work_dir directory:
+check_2d_simplification.log, focused_2d_simplification.log, and baseline_2d_check.log.
+
+
+## Packed-only spatial correction
+
+Remove the separate dense spatial API and all intermediate dense sequence records
+from spatial execution. Position normalization and query centroids operate directly
+on tensor views of complete packed windows. The example, protocols, and tests now
+use packed inputs exclusively. The existing attention backend remains unchanged
+and owns all hardware compatibility fallback. Position terminology is consistently
+absolute positions or coordinates in the spatial code and documentation.
+
+A raw dense feature output adapter remains available for consumers; it does not
+introduce another execution representation. The prior dense dynamic ONNX path is
+removed. Packed dynamic ONNX export remains unverified. Graph-capture checks use
+the eager compiler backend, in addition to numerical and gradient checks.
+
+Mac CPU measurement correction: repeated end-to-end runs did not establish the
+previously observed 14-15 percent packed encoder improvement. In the repeat at
+four threads, the previous implementation measured 35.33 ms and the simplified
+implementation 34.92 ms for two 96-channel blocks plus pooling on a 64x256 grid.
+That is approximately unchanged. Packed pooling measured 7.21 to 6.44 ms in that
+repeat. One-thread packed self-attention regressed approximately six percent in
+the first run. Synthetic preparation improvements therefore do not justify an
+end-to-end performance claim. Metal was not accessible in this process.
+
+Packed-only verification: 312 spatial and public-API tests pass, including graph
+capture, numerical references, gradients, successful varlen routing through the
+CPU test kernel, and fallback behavior. Repository formatting, lint, and types
+pass; the packed spatial example executes successfully. No padded sequence record
+or old position terminology remains in the spatial implementation or documentation.
+
+The final packed-only Mac repeat (64x256, batch one, float32, dimension 96,
+8x8 source windows, four CPU threads) measured self-attention at 9.63 ms, pooling
+at 6.33 ms, and two blocks plus pooling at 34.43 ms. Compared with the repeated
+baseline of 10.05, 7.21, and 35.33 ms respectively, encoder latency is approximately
+unchanged within a few percent; pooling is about twelve percent lower. Raw results
+are in work_dir/mac_2d_packed_only.json. Matched aligned inputs and seeded weights
+agree numerically; border-padding semantics differ for unaligned inputs.
+
+
+## Shape-derived windows with PackedTensor2d retained
+
+Version 6.0.0rc4 keeps PackedTensor2d as the spatial API and introduces known
+per-grid shape metadata. Partitioning now reshapes each grid, zero-aligns it,
+rearranges windows, calls the existing packed 1D attention, and reverses the bound
+rearrangement. Absolute positions remain arbitrary supplied values and never
+substitute for logical grid dimensions. No attention backend files change.
+
+Real ONNX tests replace the graph-capture-only check. Sixty-four static/dynamic
+cases pass at opsets 18–25 for self-attention, pooling, shared encoder stages, and
+a composed encoder, including singleton and aligned runtime dimensions and
+arbitrary position graph inputs. Tensor I/O adapters construct packed records
+inside the traced model. Direct mixed Python/tensor record outputs remain an
+exporter limitation. Dynamic conversion uses optimize=False to avoid an invalid
+graph produced by the installed optimizer; runtime optimization remains available.
+
+Alternating paired CPU benchmarks against 51a8211 show no material encoder speedup:
+35.00 to 34.74 ms for two blocks plus pooling on 64x256x96 data, four threads,
+float32, batch one. Self-attention is unchanged (9.89 to 9.92 ms), while pooling
+improves 6.45 to 6.22 ms. GPU performance remains unmeasured. The design and export
+simplifications are established; a broad performance improvement is not.
+
+
+## Consolidate spatial policies
+
+Version 6.0.0rc5 removes three wrapper/helper files: the geometry checkpoint base,
+the separate centroid policy wrapper, and the precision helper module. Coordinate
+policies now own precision selection, and query_anchors owns both centroid policy
+and arithmetic. The strategy names exported by the package remain unchanged;
+normalization and centroid formulas are unchanged. Position and query strategies
+are ordinary nn.Modules without a custom checkpoint identity protocol.
+
+Older state dictionaries require removal of _geometry_signature entries and an
+explicit construction recipe. No learned weights or attention backend code change.
+
+Validation for the policy consolidation: 372 targeted spatial and public API tests
+pass, including the 64-case ONNX Runtime matrix. Formatting, lint, and types pass.
+
+
+## Contiguous chunks for native packed attention
+
+Version 6.0.0rc6 uses consecutive stored tokens as attention sequences, as selected
+by the caller, instead of rearranging rectangular tiles. Alignment is available
+through PackedTensor2d.align and both constructors. Features and arbitrary absolute
+positions receive matching zero padding. For already aligned inputs, partitioning
+borrows both tensors and creates only cumulative lengths; the self-attention merge
+also borrows the output storage. Single-grid construction avoids concatenation.
+
+Native cumulative lengths use int32 on the input device. Export uses int64 because
+the installed ONNX repeat_interleave lowering produces incompatible Range types
+from int32 counts. Existing attention backend code remains unchanged. Partition
+implementation and tests now live in windows.py, removing another module.
+
+All 389 targeted spatial and public API tests pass, including 64 static/dynamic
+ONNX Runtime cases at opsets 18–25. Checks cover gradients, arbitrary positions,
+alignment, exact storage identity, and independent consecutive-chunk references.
+Compiled execution retains native int32 boundaries; the export-only workaround
+reads the actual export context because Dynamo folds is_exporting() to true during
+ordinary compilation as well. Formatting, lint, and Pyrefly pass.
+Window membership and pooled placement differ from rc5, so old latency comparisons
+are not numerical-equivalence evidence for this change. CUDA kernel latency and
+model quality remain unmeasured on this Mac.
+
+
+## Rectangular windows with reusable packed storage
+
+Version 6.0.0rc7 corrects window membership after the diagram exposed the distinction
+between rectangular spatial tiles and consecutive row-major chunks. A 4x4 window
+on an 8x8 sample must use four adjacent columns from each of four adjacent rows.
+Permutation equivariance permits reordering within a window; it does not preserve
+behavior when window membership changes.
+
+Constructors with alignment and the align helper now prepare contiguous rectangular
+windows and retain their window_size in the spatial record. Features, arbitrary
+positions, and integer topology follow the same order. For matching prepared storage,
+partitioning creates native cumulative lengths while borrowing both tensor objects.
+Self-attention retains that layout. Pooling attaches query-tile layout metadata to
+existing output and position buffers without moving them. Input layouts with another
+window shape require preparation; dense conversions can also move data.
+
+The batch diagrams show two samples becoming eight attention sequences by changing
+sample boundaries [0,64,128] to window boundaries [0,16,32,48,64,80,96,112,128].
+Indexed-token checks now verify actual rectangular slices and sample isolation,
+rather than only pointer identity or agreement with a row-major chunk reference.
+Window shape changes are covered even for equal-area rectangles. Encoder regression
+checks reject feature packing or spatial unpacking on matching prepared inputs.
+
+Initial packing is separate from the metadata-only path. A different shape after
+pooling may require repacking before the next encoder stage. Existing attention
+backend files and their kernel dispatch remain unchanged. CUDA latency and model
+quality remain unmeasured; this change establishes geometry and storage contracts.
+
+Validation covers 599 distinct targeted spatial and public API cases across the
+main run and the added prepared-encoder checks. The 256-case ONNX Runtime matrix
+covers static/dynamic dimensions, one/two samples, row-major/prepared storage, all
+four spatial compositions, and opsets 18–25. On the indexed two-sample example,
+feature and position tensor identity is preserved, and partition profiling contains
+only arange, empty, and resize_ for boundary allocation. The local proof is saved in
+work_dir/rc7_partition_proof.json. These checks do not establish GPU throughput.
+
+
+## Optimized packed spatial ONNX exports
+
+Enabling exporter optimization reproduced an invalid dynamic spatial graph: ONNX
+Script's ReshapeReshape rewrite left dangling shape inputs inside the
+repeat_interleave lowering. Disabling the exporter optimizer avoided the failure
+but also disabled useful exporter fusions.
+
+An internal onnx_lowering decorator keeps the original repeat_interleave native
+implementation and emits a standard ONNX subgraph only during direct ONNX capture.
+Exported packed indices come from label changes scattered at nonempty sequence
+starts and cumulatively summed across token positions. Nonempty starts are unique,
+and label jumps preserve batch numbering across leading, interior, and trailing
+empty sequences. A sentinel slot handles entirely empty inputs. This avoids both
+the broken lowering and scatter reductions that prevent legacy opset conversion.
+Existing einops layout transformations, native eager/compiled/torch.export
+execution, attention equations, and kernel routing remain unchanged. No installed
+dependencies are patched, and callers need no translation tables or registration.
+
+Spatial export tests and examples now use direct torch.onnx.export with
+optimize=True. A pre-captured ExportedProgram cannot reselect Python branches and
+can still hit the upstream optimizer bug; this workaround applies to direct export.
+Regression coverage checks empty sequences with int32/int64 boundaries, full-graph
+compilation with dynamic-output capture, and optimized dynamic ONNX execution.
+These changes address export correctness; target-device latency and CUDA execution
+remain unmeasured.
+
+Validation includes all 256 static/dynamic spatial exports at opsets 18–25 with
+optimize=True, required module coverage, and 1,622 isolated root-level integration
+tests. Formatting, lint, and Pyrefly pass. Optional coverage has 107 passes and 252
+expected failures. Four opset-15 RoPE2D/RoPEND conversion failures reproduce on the
+untouched committed baseline; they remain outside this fix. The lowered packed
+index graph passes the ONNX checker, contains only standard ai.onnx operators, and
+preserves runtime indices when empty-sequence placement changes.

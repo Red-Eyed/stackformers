@@ -19,13 +19,12 @@ from stackformers.norm.config import RMSNormConfig
 from stackformers.norm.factory import build_norm
 from stackformers.positional.none import NoPosEncoding
 from stackformers.sequence import (
-    PackedInput,
-    PaddedInput,
+    PackedTensor,
+    PaddedTensor,
     SequenceInput,
-    make_packed_input,
-    make_padded_input,
     materialize_padding_mask,
 )
+from tests.sequence_helpers import make_packed_input, make_padded_input
 
 B, N, D, H, DH = 2, 16, 16, 4, 4
 NUM_LAYERS = 2
@@ -38,9 +37,9 @@ class AllMasking(nn.Module):
     @override
     def forward(self, input: SequenceInput) -> torch.Tensor:
         match input:
-            case PaddedInput():
+            case PaddedTensor():
                 return materialize_padding_mask(input).clone()
-            case PackedInput(x=x):
+            case PackedTensor(x=x):
                 return torch.ones(x.shape[0], dtype=torch.bool, device=x.device)
 
 
@@ -66,7 +65,7 @@ def config() -> MLMWrapperConfig:
 
 
 @pytest.fixture
-def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
@@ -74,7 +73,7 @@ def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 
 @pytest.fixture
-def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
+def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedTensor:
     device, dtype = device_dtype
     if not device.type == "cuda" or dtype not in (torch.float16, torch.bfloat16):
         pytest.skip("packed attention requires CUDA with float16 or bfloat16")
@@ -85,7 +84,7 @@ def x_packed(device_dtype: tuple[torch.device, torch.dtype]) -> PackedInput:
 
 def test_wrapper_padded_output_shapes(
     config: MLMWrapperConfig,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
     device_dtype: tuple[torch.device, torch.dtype],
 ) -> None:
     device, dtype = device_dtype
@@ -99,7 +98,7 @@ def test_wrapper_padded_output_shapes(
 
 def test_wrapper_packed_output_shapes(
     config: MLMWrapperConfig,
-    x_packed: PackedInput,
+    x_packed: PackedTensor,
     device_dtype: tuple[torch.device, torch.dtype],
 ) -> None:
     device, dtype = device_dtype

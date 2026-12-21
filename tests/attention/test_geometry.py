@@ -7,11 +7,12 @@ from stackformers.attention.config import CrossAttentionConfig, SelfAttentionCon
 from stackformers.attention.cross_attn import CrossAttention
 from stackformers.attention.self_attn import SelfAttention
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import PaddedInput, make_padded_input, padded_to_packed
+from stackformers.sequence import PaddedTensor
+from tests.sequence_helpers import make_padded_input
 
 
 @pytest.fixture
-def queries(device: torch.device) -> PaddedInput:
+def queries(device: torch.device) -> PaddedTensor:
     """Provide differentiable queries whose width is not divisible by twelve heads."""
     x = torch.linspace(-1.0, 1.0, 2 * 512, device=device).reshape(1, 2, 512)
     x.requires_grad_()
@@ -19,7 +20,7 @@ def queries(device: torch.device) -> PaddedInput:
 
 
 @pytest.fixture
-def context(device: torch.device) -> PaddedInput:
+def context(device: torch.device) -> PaddedTensor:
     """Provide independent differentiable context with a different sequence length."""
     x = torch.linspace(1.0, -1.0, 3 * 512, device=device).reshape(1, 3, 512)
     x.requires_grad_()
@@ -36,13 +37,13 @@ def _assert_finite_nonzero_gradient(tensor: torch.Tensor) -> None:
 @pytest.mark.parametrize("dim_head", [16, 64], ids=["compressed", "expanded"])
 @pytest.mark.parametrize("kv_heads", [None, 3, 1], ids=["mha", "gqa", "mqa"])
 def test_self_attention_independent_widths(
-    queries: PaddedInput, dim_head: int, kv_heads: int | None
+    queries: PaddedTensor, dim_head: int, kv_heads: int | None
 ) -> None:
     """Nondivisible model widths preserve values, layout parity, and input gradients."""
     config = SelfAttentionConfig(dim=512, heads=12, dim_head=dim_head, kv_heads=kv_heads)
     attention = SelfAttention(config, NoPosEncoding()).to(device=queries.x.device)
     output = attention(queries)
-    packed_output = attention(padded_to_packed(queries))
+    packed_output = attention(queries.to_packed())
 
     assert output.shape == queries.x.shape
     assert torch.isfinite(output).all()
@@ -55,13 +56,13 @@ def test_self_attention_independent_widths(
 @pytest.mark.parametrize("dim_head", [16, 64], ids=["compressed", "expanded"])
 @pytest.mark.parametrize("kv_heads", [None, 3, 1], ids=["mha", "gqa", "mqa"])
 def test_cross_attention_independent_widths(
-    queries: PaddedInput, context: PaddedInput, dim_head: int, kv_heads: int | None
+    queries: PaddedTensor, context: PaddedTensor, dim_head: int, kv_heads: int | None
 ) -> None:
     """Independent widths preserve cross-attention layout parity and both input gradients."""
     config = CrossAttentionConfig(dim=512, heads=12, dim_head=dim_head, kv_heads=kv_heads)
     attention = CrossAttention(config, NoPosEncoding()).to(device=queries.x.device)
     output = attention(queries, context)
-    packed_output = attention(padded_to_packed(queries), padded_to_packed(context))
+    packed_output = attention(queries.to_packed(), context.to_packed())
 
     assert output.shape == queries.x.shape
     assert torch.isfinite(output).all()

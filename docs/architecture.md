@@ -33,6 +33,15 @@ affects parameter names, registered children, or the config saved with a preset.
 [Projection conversion](api-guide.md#convert-projection-layouts) ·
 [Packing tests](../tests/test_packing.py)
 
+## Spatial execution
+
+`PackedTensor2d` carries rectangular grid topology and absolute positions with flat features.
+Spatial attention groups grid slots into contiguous windows and calls 1D attention. `Encoder2d`
+can prepare a shared Morton order for compatible schedules so multiple stages reuse the packed
+layout. Window pooling changes spatial resolution between residual blocks.
+[Spatial windows](../stackformers/attention2d/README.md#rectangles-and-alignment) ·
+[Shared Morton order](../stackformers/encoder2d/README.md#shared-morton-order)
+
 ## Decoder and export paths
 
 The ordinary decoder runs the model equations on the supplied target and optional context.

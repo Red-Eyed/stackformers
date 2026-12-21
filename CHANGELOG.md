@@ -6,6 +6,222 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [6.0.0rc11]
+
+### Improvements
+
+- Warn during `Encoder2d` construction or stage replacement when multiple window
+  stages fall back to per-layer preparation. The warning names the incompatible
+  window geometry or stage setting.
+
+## [6.0.0rc10]
+
+### Backwards Incompatible Changes
+
+- Remove `PackedTensor2d.align()` and the constructors' `alignment=` argument.
+  Pass logical grids to `PackedTensor2d.from_list()` or `from_tensor()` and
+  configure window sizes on the spatial layers. Layers derive the required padding.
+- Require 1D encoders inside `WindowEncoderStage2d` to preserve token correspondence
+  under permutations within a window. Use position encodings based on supplied
+  coordinates when stages share a Morton layout.
+
+### Improvements
+
+- Pack compatible nested rectangular windows once in generalized Morton order.
+  `Encoder2d` shares that order through attention and single-query pooling and
+  restores the logical output grids with a batched gather.
+- Accept `nn.Linear` directly as a tokenwise channel projection in `Encoder2d`.
+- Verify optimized ONNX export and ONNX Runtime parity for the shared layout
+  at opsets 18–25 with dynamic height and width and arbitrary absolute positions.
+
+## [6.0.0rc9]
+
+### Backwards Incompatible Changes
+
+- Remove deprecated sequence metadata records, input aliases, and compatibility
+  helpers. Use `PaddedTensor` and `PackedTensor`, their factory and conversion
+  methods, and their stored validity, boundaries, and positions instead.
+- Carry the original context tensor record in decoder cross-attention caches
+  instead of separate legacy sequence metadata.
+
+### Bug Fixes
+
+- Enable optimized direct spatial ONNX export by emitting a standard ONNX subgraph
+  for packed token indices, avoiding the exporter's invalid `repeat_interleave`
+  rewrite. Native PyTorch execution is unchanged. Export tensor adapters directly;
+  conversion of pre-captured `ExportedProgram` graphs bypasses this lowering and
+  can still encounter the upstream optimizer failure.
+
+## [6.0.0rc8]
+
+### Backwards Incompatible Changes
+
+- Restore actual rectangular `window_size=(height,width)` membership. This changes
+  attention groups and pooled placement from rc6's consecutive row-major chunks.
+- Make constructor `alignment=` and `PackedTensor2d.align(...)` prepare rectangular
+  window-order storage as well as zero padding. `PackedTensor2d.window_size` records
+  this order; direct construction defaults to `(1,1)` for row-major storage.
+  Use the factories for consistent feature, position, and integer-grid ordering.
+
+### Improvements
+
+- Partition matching prepared storage by creating cumulative sequence lengths and
+  borrowing the exact feature and position tensors. Self-attention retains the
+  prepared output order; pooling attaches output-window metadata without copying
+  attention output or query-position buffers.
+- Pack other layouts during preparation and restore the original layout for
+  self-attention. Window-shape changes may require repacking; initial construction
+  and dense output conversion are separate from metadata-only partitioning.
+- Show batch, sample, window, and pixel grouping in both spatial diagrams, including
+  the shared buffers and sample/window cumulative sequence boundaries.
+- Verify rectangular membership, storage identity, compiled preparation, and encoder
+  execution without feature repacking. Extend ONNX Runtime checks to prepared and
+  row-major inputs with one or two samples at opsets 18–25.
+
+## [6.0.0rc6]
+
+### Backwards Incompatible Changes
+
+- Group consecutive stored tokens into attention sequences instead of rearranging
+  rectangular tiles. A window contains `wh*ww` tokens in existing storage order;
+  this changes attention membership and pooled output placement versus rc5.
+- Consolidate partitioning into `attention2d.windows.partition_windows`, which returns
+  a 1D `PackedTensor` and its bound merge operation. Remove `packed_windows.py`.
+
+### Improvements
+
+- Add `PackedTensor2d.align(n)` and `alignment=` to both constructors. Accept a shared
+  positive axis multiple or a `(height, width)` pair, padding data and positions
+  with zeros. Already aligned records retain their storage.
+- Borrow aligned features and positions when partitioning. Generate device-side
+  int32 sequence boundaries for existing native variable-length attention; ONNX
+  export uses int64 boundaries for compatibility with the installed exporter.
+- Avoid feature and position concatenation for a single grid. Preserve packed
+  execution, mask-free alignment, and existing attention backend code.
+
+## [6.0.0rc5]
+
+### Backwards Incompatible Changes
+
+- Remove custom geometry-policy signature buffers and checkpoint hooks. Built-in
+  position and query policies are ordinary modules. When loading an older state
+  dictionary, remove its `_geometry_signature` entries and reconstruct the original
+  policies explicitly; learned parameter names and tensor shapes are unchanged.
+- Move `CentroidQueryPositions` into `attention2d.query_anchors` and the position
+  precision helper into `attention2d.coordinates`. Root package imports remain the
+  same; update imports that referenced the retired internal modules.
+
+### Improvements
+
+- Remove three spatial wrapper/helper modules while preserving coordinate and
+  centroid arithmetic, packed execution, and the existing attention backend.
+
+## [6.0.0rc4]
+
+### Backwards Incompatible Changes
+
+- Retain shape-derived per-grid dimensions in `PackedTensor2d.grid_shapes`. Direct
+  record construction must provide this tuple consistently with existing metadata;
+  prefer `from_list` or the new `from_tensor` constructor.
+
+### Improvements
+
+- Replace data-dependent window topology discovery with reshape, zero alignment,
+  window rearrangement, and a bound inverse. Preserve arbitrary supplied absolute
+  positions and the existing packed spatial model API.
+- Add `PackedTensor2d.from_tensor(data, abs_positions=positions)` for batched 2D
+  structures. List views and dense output conversion use known grid dimensions
+  without reading device metadata.
+
+### Bug Fixes
+
+- Restore verified ONNX export through tensor I/O adapters that retain packed model
+  execution. Runtime parity covers static and dynamic spatial dimensions at opsets
+  18–25 for attention, pooling, shared encoder stages, and composed encoders.
+  With the installed exporter, use deferred runtime shape assertions during capture
+  and `optimize=False` during conversion to avoid an invalid optimized graph.
+  Python layout metadata must stay outside ONNX graph outputs.
+
+## [6.0.0rc3]
+
+### Backwards Incompatible Changes
+
+- Make 2D attention and encoders packed-only. Replace `PaddedTensor2d` construction
+  with `PackedTensor2d.from_list(...)`; spatial layers accept and return packed records.
+  Remove spatial `masks=` arguments and support for excluded interior slots.
+- Return a raw dense feature tensor from `PackedTensor2d.to_padded()`, rather than a
+  spatial record. Use the packed record for positions and shape metadata. Remove the
+  separate dense spatial ONNX path; packed dynamic ONNX export remains unverified.
+- Include zero alignment slots in attention and pooling centroids instead of masking
+  them out. This changes results at partially filled window boundaries.
+- Rename `PhysicalCoordinates` to `AbsolutePositions` and pass `abs_positions` through
+  by default. Select `NormalizedWindowCoordinates` explicitly to normalize complete
+  windows. Updated normalization and centroid checkpoint signatures require an
+  explicit migration for older geometry policies.
+- Simplify injected geometry protocols to packed inputs: implement
+  `WindowCoordinates.packed(context)` and `QueryPositions.packed(context, features)`
+  without source-slot arguments or dense methods.
+
+### Improvements
+
+- Prepare aligned windows by direct scatter and restore their layout without sorting.
+  Compute query centroids with indexed reductions instead of token-by-query expansion.
+- Remove spatial masking copies from encoder normalization and feed-forward adapters.
+  Preserve the existing 1D attention backend and its variable-length kernel dispatch.
+
+## [6.0.0rc2]
+
+### Bug Fixes
+
+- Resolve `Encoder2d` stages through their registered module slots so replacement
+  changes forward execution and checkpoint state together, preserving parameter names.
+- Accumulate pooling centroids in at least float32 while retaining float64 geometry,
+  avoiding float16 overflow for finite physical coordinate means.
+- Remove a local coordinate origin before reducing normalization precision so small
+  float64 separations survive around large physical offsets.
+
+## [6.0.0rc1]
+
+### Backwards Incompatible Changes
+
+- Replace base-based `RoPE2DConfig` with calibrated physical `r_min`/`r_max`
+  bounds. Supply positive finite bounds explicitly; obsolete `base` arguments
+  are rejected. RoPE2D and RoPEND now share one continuous-coordinate implementation.
+- Store rotary frequencies as `[coords, bands]`, including when scalar bounds
+  broadcast across axes. The frequency buffer remains nonpersistent.
+
+### New Features
+
+- Add `WindowEncoderStage2d` to share one partition and coordinate preparation
+  across injected 1D encoder blocks, and `Encoder2dLike` for spatial encoder consumers.
+  The composition example preserves sandwich normalization, explicit Q/K
+  normalization, and HardSwishGLU.
+
+- Add `TransformerLayer2d` pre-norm residual blocks and `Encoder2d` for composable
+  spatial stages. Reuse injected feed-forward and normalization modules, preserve
+  padded/packed spatial records, and place pooling between residual blocks.
+
+- Support independent `r_min` and `r_max` tuples per coordinate axis in RoPEND
+  and RoPE2D. Scalar bounds explicitly share a scale across axes. Supplied
+  physical coordinates may be nonuniform and are never reconstructed from indices.
+- Add `WindowSelfAttention2d` and `CrossAttnPooling2d` for channels-last spatial
+  windows, with automatic boundary padding, boolean validity masks, and learned
+  rectangular output tiles that preserve channel width.
+- Add `PackedTensor2d` and `PaddedTensor2d` for variable-sized spatial feature grids. Both window layers
+  preserve packed layouts without allocating a shared padded spatial canvas.
+  Padded records carry validity; packed records store only valid tokens with
+  integer grid indices distinct from nonuniform absolute coordinates. Cross-pooling
+  preserves its query anchors as output coordinates.
+- Adapt 2D windows to the existing fused 1D self-/cross-attention modules,
+  preserving padded/packed backend dispatch and unsupported-GPU fallbacks.
+  Cross-pooling uses learned query features with geometry-derived RoPEND anchors.
+- Accept injected positional-encoding modules in 2D layers. Omitted encodings use
+  window-calibrated RoPEND with per-window coordinate normalization, preserving
+  physical output coordinates across composed stages.
+- Make 2D attention, coordinate preparation, and pooling query placement independently
+  injectable through protocols. Bind source/query coordinate frames with closures
+  and preserve versioned built-in geometry signatures in checkpoints.
+
 ## [5.3.0]
 
 ### Backwards Incompatible Changes

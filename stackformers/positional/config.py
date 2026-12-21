@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Literal, assert_never
+from typing import TYPE_CHECKING, Annotated, Literal, Self, assert_never
 
 from pydantic import BaseModel, Field, model_validator
+from typing_extensions import override
 
 from stackformers._result import unwrap_or_raise
 from stackformers.result import Err, Ok, Result
@@ -66,16 +67,97 @@ class RoPE1DConfig(BaseModel):
         return RotaryEmbedding1D(self)
 
 
-class RoPE2DConfig(BaseModel):
-    kind: Literal["rope2d"] = "rope2d"
+class _CoordinateRoPEConfig(BaseModel, extra="forbid"):
+    """Rotary encoding over c continuous spatial dimensions.
+
+    Takes no ``base``. RoPE's ``base`` ladder pins its fastest band at a wavelength of 2π
+    *coordinate units* regardless of the base, so it only lands correctly when tokens sit one
+    unit apart — true for text and patch grids, meaningless for continuous coordinates.
+    The band range is set by the data: r_min fixes the fast end and r_max the slow
+    end. Scalars share a range across axes; tuples calibrate each axis independently,
+    in the same order as abs_positions. Bounds describe physical separations, not
+    tensor indices, and coordinate spacing may be nonuniform.
+    """
+
     dim_head: int = Field(gt=0)
-    base: int = Field(default=10_000, gt=0)
+    coords: int = Field(
+        default=2, gt=0, description="Number of spatial dimensions (c) in abs_positions."
+    )
+    r_min: AxisScale = Field(
+        description=(
+            "Finest physical separation to resolve. A positive finite scalar is shared"
+            " across axes; a tuple supplies one scale per coordinate axis. The fastest"
+            " band has a half-period of r_min on its axis."
+        ),
+    )
+    r_max: AxisScale = Field(
+        description=(
+            "Largest physical offset to distinguish. A positive finite scalar is shared"
+            " across axes; a tuple supplies one scale per coordinate axis. Each axis"
+            " must have r_max > r_min. The slowest band has a half-period of 2*r_max."
+        ),
+    )
 
-    def build(self) -> PosEncoding:
-        """Build a two-dimensional rotary encoding for grid coordinates."""
-        from stackformers.positional.rope2d import RotaryEmbedding2D
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        """Preserve Pydantic validation behavior at the public configuration boundary."""
+        return unwrap_or_raise(self._geometry_result())
 
-        return RotaryEmbedding2D(self)
+    def _geometry_result(self) -> Result[Self, ValueError]:
+        """Validate the axis ranges and frequency geometry."""
+        ranges = self._ranges_result()
+        if isinstance(ranges, Err):
+            return ranges
+        return self._frequency_geometry_result()
+
+    def _frequency_geometry_result(self) -> Result[Self, ValueError]:
+        """Require at least two rotary pairs for each coordinate axis."""
+        pairs = 2 * self.coords
+        if self.dim_head % pairs != 0:
+            return Err(
+                ValueError(
+                    f"dim_head ({self.dim_head}) must be divisible by 2 * coords ({pairs}):"
+                    f" dim_head is split into {self.coords} per-axis blocks, and each block"
+                    " is rotated in pairs of channels."
+                )
+            )
+        if self.bands_per_axis < 2:
+            return Err(
+                ValueError(
+                    f"dim_head ({self.dim_head}) leaves {self.bands_per_axis} band per axis;"
+                    f" at least 2 bands are needed, so dim_head must be at least {4 * self.coords}."
+                    " A lone band lands on the fast end of the ladder and r_max is never reached,"
+                    " leaving the encoding periodic with period 2 * r_min across the whole domain:"
+                    " every offset an integer number of periods apart becomes indistinguishable."
+                )
+            )
+        return Ok(self)
+
+    def _ranges_result(self) -> Result[Self, ValueError]:
+        """Validate tuple lengths and interval ordering before building frequency buffers."""
+        for name, value in (("r_min", self.r_min), ("r_max", self.r_max)):
+            if isinstance(value, tuple) and len(value) != self.coords:
+                return Err(
+                    ValueError(f"{name} must contain {self.coords} values, got {len(value)}")
+                )
+        for axis, (minimum, maximum) in enumerate(self.axis_ranges):
+            if maximum <= minimum:
+                return Err(
+                    ValueError(f"r_max[{axis}] ({maximum}) must exceed r_min[{axis}] ({minimum}).")
+                )
+        return Ok(self)
+
+    @property
+    def axis_ranges(self) -> tuple[tuple[float, float], ...]:
+        """Resolve shared scalars to ordered physical ranges without changing stored config."""
+        minima = self.r_min if isinstance(self.r_min, tuple) else (self.r_min,) * self.coords
+        maxima = self.r_max if isinstance(self.r_max, tuple) else (self.r_max,) * self.coords
+        return tuple(zip(minima, maxima, strict=True))
+
+    @property
+    def bands_per_axis(self) -> int:
+        """Return the number of rotary channel pairs assigned to each coordinate axis."""
+        return self.dim_head // (2 * self.coords)
 
 
 class AxialFrequencies(BaseModel, extra="forbid"):
@@ -103,36 +185,10 @@ class CompassFrequencies(BaseModel, extra="forbid"):
         return CompassRotaryEmbedding2D(config, heads=self.heads)
 
 
-class RoPENDConfig(BaseModel):
-    """Rotary encoding over continuous spatial coordinates.
-
-    Scalars share a range across axes. Tuples specify each axis in abs_positions order.
-    The default axial frequencies remain fixed. Compass initializes its radial ladder
-    from a shared range and learns the resulting frequencies during training.
-    """
+class RoPENDConfig(_CoordinateRoPEConfig):
+    """Calibrate each continuous coordinate axis independently or share scalar scales."""
 
     kind: Literal["rope_nd"] = "rope_nd"
-    dim_head: int = Field(gt=0)
-    coords: int = Field(
-        default=2, gt=0, description="Number of spatial dimensions (c) in abs_positions."
-    )
-    r_min: AxisScale = Field(
-        description=(
-            "Finest separation between two nodes that the model must tell apart. Gets a half"
-            " turn on the fastest band, so the shortest wavelength is 2*r_min — the Nyquist"
-            " limit, below which distinct offsets alias onto the same rotation. Measure it as a"
-            " low percentile of the nearest-neighbour distance, not the minimum, which is noise."
-        ),
-    )
-    r_max: AxisScale = Field(
-        description=(
-            "Diameter of the domain — the largest offset that must stay distinguishable."
-            " Attention sees signed offsets spanning [-r_max, +r_max], so the slowest band is"
-            " given a half turn over that full width of 2*r_max: it never wraps, which leaves it"
-            " monotone in the offset. Measure it as a high percentile of the pairwise distance"
-            " distribution, not the maximum, which is an outlier."
-        ),
-    )
     frequencies: Annotated[AxialFrequencies | CompassFrequencies, Field(discriminator="kind")] = (
         Field(default_factory=AxialFrequencies)
     )
@@ -141,20 +197,13 @@ class RoPENDConfig(BaseModel):
         """Build a continuous-coordinate encoding with the selected frequencies."""
         return self.frequencies._build_encoding(self)
 
-    @model_validator(mode="after")
-    def _check(self) -> RoPENDConfig:
-        """Preserve Pydantic validation behavior at the public configuration boundary."""
-        return unwrap_or_raise(self._geometry_result())
-
-    def _geometry_result(self) -> Result[RoPENDConfig, ValueError]:
-        """Validate the coordinate ranges and the selected frequency geometry."""
-        ranges = self._ranges_result()
-        if isinstance(ranges, Err):
-            return ranges
+    @override
+    def _frequency_geometry_result(self) -> Result[Self, ValueError]:
+        """Validate the geometry for the selected frequency policy."""
         frequencies = self.frequencies
         match frequencies:
             case AxialFrequencies():
-                return self._axial_geometry_result()
+                return super()._frequency_geometry_result()
             case CompassFrequencies():
                 if self.coords != 2:
                     return Err(ValueError("Compass frequencies require two coordinate axes"))
@@ -171,53 +220,18 @@ class RoPENDConfig(BaseModel):
             case _:
                 assert_never(frequencies)
 
-    def _axial_geometry_result(self) -> Result[RoPENDConfig, ValueError]:
-        """Require at least two rotary pairs for each coordinate axis."""
-        pairs = 2 * self.coords
-        if self.dim_head % pairs != 0:
-            return Err(
-                ValueError(
-                    f"dim_head ({self.dim_head}) must be divisible by 2 * coords ({pairs}):"
-                    f" dim_head is split into {self.coords} per-axis blocks, and each block"
-                    " is rotated in pairs of channels."
-                )
-            )
-        if self.bands_per_axis < 2:
-            return Err(
-                ValueError(
-                    f"dim_head ({self.dim_head}) leaves {self.bands_per_axis} band per axis;"
-                    f" at least 2 bands are needed, so dim_head must be at least {4 * self.coords}."
-                    " A lone band lands on the fast end of the ladder and r_max is never reached,"
-                    " leaving the encoding periodic with period 2 * r_min across the whole domain:"
-                    " every offset an integer number of periods apart becomes indistinguishable."
-                )
-            )
-        return Ok(self)
 
-    def _ranges_result(self) -> Result[RoPENDConfig, ValueError]:
-        """Validate tuple lengths and compare the bounds along each axis."""
-        for name, value in (("r_min", self.r_min), ("r_max", self.r_max)):
-            if isinstance(value, tuple) and len(value) != self.coords:
-                return Err(
-                    ValueError(f"{name} must contain {self.coords} values, got {len(value)}")
-                )
-        for axis, (minimum, maximum) in enumerate(self.axis_ranges):
-            if maximum <= minimum:
-                return Err(
-                    ValueError(f"r_max[{axis}] ({maximum}) must exceed r_min[{axis}] ({minimum})")
-                )
-        return Ok(self)
+class RoPE2DConfig(_CoordinateRoPEConfig):
+    """Two-coordinate specialization with the same calibrated physical ranges as ND."""
 
-    @property
-    def axis_ranges(self) -> tuple[tuple[float, float], ...]:
-        """Resolve scalar bounds to ordered axis ranges while preserving stored values."""
-        minima = self.r_min if isinstance(self.r_min, tuple) else (self.r_min,) * self.coords
-        maxima = self.r_max if isinstance(self.r_max, tuple) else (self.r_max,) * self.coords
-        return tuple(zip(minima, maxima, strict=True))
+    kind: Literal["rope2d"] = "rope2d"
+    coords: int = Field(default=2, ge=2, le=2)
 
-    @property
-    def bands_per_axis(self) -> int:
-        return self.dim_head // (2 * self.coords)
+    def build(self) -> PosEncoding:
+        """Build a two-dimensional rotary encoding with calibrated coordinates."""
+        from stackformers.positional.rope2d import RotaryEmbedding2D
+
+        return RotaryEmbedding2D(self)
 
 
 class NoPosEncodingConfig(BaseModel):

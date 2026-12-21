@@ -44,20 +44,14 @@ compile/export with dynamic output shapes. Same-layout conversions return the or
 record. Packed list slices and jagged output share value storage; callers must avoid
 mutating shared buffers. Nested adapters require PyTorch's jagged tensor API.
 
-### Deprecated sequence API
+### Sequence API migration
 
-`PackedInput` and `PaddedInput` remain exact aliases of the canonical types and warn with
-`DeprecationWarning` when accessed. Replace their imports with `PackedTensor` and
-`PaddedTensor`; direct constructor arguments and model calls remain compatible.
-`PackedSequence`, `PaddedSequence`, `SequenceInfo`, `to_seq_info`, `make_packed`,
-`make_padded`, `make_packed_input`, `make_padded_input`, `packed_batch_size`,
-`padded_to_key_padding_mask`, `packed_to_padded`, and `padded_to_packed` remain available
-as deprecated compatibility APIs. Metadata records and helper functions use static
-PEP 702 deprecation markers without runtime warning wrappers, keeping old graph paths
-traceable. Use tensor constructors, conversion methods, `materialize_padding_mask`, and
-`tensor.cu_seqlens.shape[0] - 1` instead. Existing decoder cache outputs retain their
-mask-only metadata structure; cached calls also accept `PaddedTensor` directly.
-No removal version is assigned.
+The deprecated input aliases, metadata-only sequence records, and construction/conversion
+helpers have been removed. Use `PackedTensor` and `PaddedTensor` with explicit positions,
+or their `from_list` constructors to generate sequential positions. Convert layouts with
+`tensor.to_packed()` and `tensor.to_padded()`. Use `materialize_padding_mask(tensor)` at
+boundaries requiring a boolean mask, and `tensor.cu_seqlens.shape[0] - 1` for packed batch
+size. Cached calls and cache builder outputs now carry the full `PaddedTensor` context.
 
 ## Composition
 

@@ -9,7 +9,9 @@ import pytest
 import stackformers
 import stackformers as sf
 import stackformers.attention as attention
+import stackformers.attention2d as attention2d
 import stackformers.decoder_cache as decoder_cache
+import stackformers.encoder2d as encoder2d
 import stackformers.feedforward as feedforward
 import stackformers.norm as norm
 import stackformers.positional as positional
@@ -25,17 +27,7 @@ if TYPE_CHECKING:
 
 STABLE_4_6_PUBLIC_NAMES = (
     "__version__",
-    "PaddedSequence",
-    "PackedSequence",
-    "SequenceInfo",
-    "PaddedInput",
-    "PackedInput",
     "SequenceInput",
-    "make_padded",
-    "make_packed",
-    "make_padded_input",
-    "make_packed_input",
-    "to_seq_info",
     "lengths_to_cu_seqlens",
     "position_ids_from_packed",
     "PosEncoding",
@@ -173,7 +165,9 @@ def test_declared_root_export_resolves(name: str) -> None:
     assert hasattr(sf, name)
 
 
-@pytest.mark.parametrize("module", [attention, feedforward, norm, positional, presets, result])
+@pytest.mark.parametrize(
+    "module", [attention, attention2d, encoder2d, feedforward, norm, positional, presets, result]
+)
 def test_subpackage_exports_available_at_root(module: ModuleType) -> None:
     """Subpackage public APIs retain object identity through the package facade."""
     for name in module.__all__:
@@ -186,12 +180,7 @@ def test_subpackage_exports_available_at_root(module: ModuleType) -> None:
     [
         (
             sequence,
-            (
-                "packed_batch_size",
-                "packed_to_padded",
-                "padded_to_key_padding_mask",
-                "padded_to_packed",
-            ),
+            ("PaddedTensor", "PackedTensor", "AllValid", "materialize_padding_mask"),
         ),
         (encoder, ("TransformerEncoderBase",)),
         (decoder, ("TransformerDecoderBase",)),

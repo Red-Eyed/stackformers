@@ -29,7 +29,7 @@ import stackformers as sf
 
 positions = [torch.tensor([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0]])]
 batch = sf.PaddedTensor.from_list([torch.randn(3, 64)], abs_positions=positions)
-rotary = sf.build_pos_encoding(sf.RoPE2DConfig(dim_head=64))
+rotary = sf.RoPE2DConfig(dim_head=64, r_min=1.0, r_max=2.0).build()
 attention = sf.SelfAttention(sf.SelfAttentionConfig(dim=64, heads=1), rotary)
 assert attention(batch).shape == (1, 3, 64)
 ```

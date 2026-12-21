@@ -22,7 +22,12 @@ from stackformers.attention.ops import (
     _padded_heads_to_packed,
     _repeat_padded_kv_heads,
 )
-from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
+from tests.export_utils import (
+    ONNX_OPSET_CASES,
+    REQUIRED_ONNX_OPSET_VERSIONS,
+    ExportShapeMode,
+    export_and_run,
+)
 
 B = 3
 H = 2
@@ -97,6 +102,40 @@ def test_cu_to_indices_equal_lengths() -> None:
     expected_pos = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
     assert batch_idx.tolist() == expected_batch
     assert pos_idx.tolist() == expected_pos
+
+
+@pytest.fixture(params=[(0, 3, 0, 2, 0), (0, 0, 0), (0, 0, 2), (3, 0, 0)])
+def empty_sequence_boundaries(request: pytest.FixtureRequest, device: torch.device) -> torch.Tensor:
+    """Include leading, interior, trailing, and entirely empty sequences."""
+    lengths = torch.tensor(request.param, device=device, dtype=torch.long)
+    return torch.cat((lengths.new_zeros(1), lengths.cumsum(0)))
+
+
+@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
+def test_cu_to_indices_empty_sequences(
+    empty_sequence_boundaries: torch.Tensor, dtype: torch.dtype
+) -> None:
+    """Empty sequences preserve the batch labels and offsets of all remaining tokens."""
+    cu = empty_sequence_boundaries.to(dtype=dtype)
+    batch = cu.shape[0] - 1
+    expected_batch = torch.repeat_interleave(
+        torch.arange(batch, device=cu.device), cu[1:] - cu[:-1]
+    )
+    expected_pos = torch.arange(expected_batch.numel(), device=cu.device) - cu[expected_batch]
+    batch_idx, pos_idx = _cu_to_indices(cu, batch)
+    torch.testing.assert_close(batch_idx, expected_batch, rtol=0, atol=0)
+    torch.testing.assert_close(pos_idx, expected_pos, rtol=0, atol=0)
+
+
+def test_cu_to_indices_compile_empty_sequences(empty_sequence_boundaries: torch.Tensor) -> None:
+    """The index construction remains a full graph with dynamic-output capture."""
+    cu = empty_sequence_boundaries
+    with torch._dynamo.config.patch(capture_dynamic_output_shape_ops=True):
+        compiled = torch.compile(_cu_to_indices, backend="eager", fullgraph=True)
+        actual = compiled(cu, cu.shape[0] - 1)
+    expected = _cu_to_indices(cu, cu.shape[0] - 1)
+    for value, reference in zip(actual, expected, strict=True):
+        torch.testing.assert_close(value, reference, rtol=0, atol=0)
 
 
 # --- _packed_heads_to_padded / _padded_heads_to_packed round-trip ---
@@ -198,11 +237,23 @@ def test_cu_to_indices_export_same_batch_different_seqlens(opset_version: int) -
     assert pos_idx.tolist() == [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4]
 
 
+@pytest.mark.parametrize("opset_version", REQUIRED_ONNX_OPSET_VERSIONS)
+def test_cu_to_indices_export_empty_sequences(
+    empty_sequence_boundaries: torch.Tensor, opset_version: int
+) -> None:
+    """Optimized dynamic exports accept empty sequences absent from the example input."""
+    cu = empty_sequence_boundaries.cpu()
+    expected = _cu_to_indices(cu, cu.shape[0] - 1)
+    actual = _export_cu_to_indices(ExportShapeMode.DYNAMIC, opset_version, cu)
+    for value, reference in zip(actual, expected, strict=True):
+        torch.testing.assert_close(value, reference, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("custom_mask", [False, True])
 def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask: bool) -> None:
     """Explicit pair visibility bypasses varlen; ordinary modes retain its fast path."""
     from stackformers.attention import ops
-    from stackformers.sequence import PackedSequence
+    from stackformers.sequence import PackedTensor
 
     calls: list[tuple[bool, int | None]] = []
 
@@ -210,8 +261,8 @@ def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask
         q: torch.Tensor,
         k: torch.Tensor,
         v: torch.Tensor,
-        q_seq: PackedSequence,
-        k_seq: PackedSequence,
+        q_seq: PackedTensor,
+        k_seq: PackedTensor,
         causal: bool,
         window_size: int | None,
         bias: torch.Tensor | None,
@@ -222,7 +273,12 @@ def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask
 
     monkeypatch.setattr(ops, "try_varlen_attn", fake_varlen)
     q = torch.ones(5, 1, 4)
-    seq = PackedSequence(torch.tensor([0, 3, 5]), 3)
+    seq = PackedTensor(
+        x=q.flatten(1),
+        cu_seqlens=torch.tensor([0, 3, 5]),
+        max_seqlen=3,
+        abs_positions=torch.tensor([[0.0], [1.0], [2.0], [0.0], [1.0]]),
+    )
     allowed = torch.ones(3, 3, dtype=torch.bool) if custom_mask else None
     output = ops.packed_attn_or_fallback(q, q, q, seq, seq, True, None, None, allowed)
     assert calls == ([] if custom_mask else [(True, None)])

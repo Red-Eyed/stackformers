@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from jaxtyping import Float
 
     from stackformers.positional.protocols import PosEncoding
-    from stackformers.sequence import PaddedSequence, PaddedTensor
+    from stackformers.sequence import PaddedTensor
 
 
 def _project_qkv(
@@ -220,7 +220,7 @@ class CachedCrossAttentionWrapper(nn.Module):
         self,
         input: PaddedTensor,
         cache: CrossAttentionKVCache,
-        context: PaddedTensor | PaddedSequence,
+        context: PaddedTensor,
     ) -> Tensor:
         """Attend one padded target input to a preprojected fixed context."""
         attention = self.attention

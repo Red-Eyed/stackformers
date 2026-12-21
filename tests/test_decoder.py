@@ -21,7 +21,7 @@ from stackformers.feedforward.config import SwiGLUConfig
 from stackformers.norm.config import NormPlacement, RMSNormConfig
 from stackformers.positional.config import NoPosEncodingConfig, RoPE1DConfig
 from stackformers.presets.decoder import TransformerDecoder, TransformerDecoderConfig
-from stackformers.sequence import PaddedInput, make_padded_input, materialize_padding_mask
+from stackformers.sequence import PaddedTensor, materialize_padding_mask
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
 from tests.norm_topology_helpers import (
     AffineNorm,
@@ -32,6 +32,7 @@ from tests.norm_topology_helpers import (
     expected_norm,
     make_topology_input,
 )
+from tests.sequence_helpers import make_padded_input
 
 if TYPE_CHECKING:
     from stackformers.attention.masking import SelfAttentionMask
@@ -154,7 +155,7 @@ def decoder(
 @pytest.fixture
 def x_context_inp(
     device_dtype: tuple[torch.device, torch.dtype],
-) -> tuple[PaddedInput, PaddedInput]:
+) -> tuple[PaddedTensor, PaddedTensor]:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     context = torch.randn(B, S, D, device=device, dtype=dtype)
@@ -165,7 +166,7 @@ def x_context_inp(
 
 def test_decoder_output_shape(
     decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     x_inp, ctx_inp = x_context_inp
     assert decoder(x_inp, ctx_inp).shape == (B, N, D)
@@ -173,7 +174,7 @@ def test_decoder_output_shape(
 
 def test_decoder_with_ctx_padding(
     decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
     device_dtype: tuple[torch.device, torch.dtype],
 ) -> None:
     device, dtype = device_dtype
@@ -378,7 +379,7 @@ def test_decoder_without_context_skips_cross_branch(norm_placement: NormPlacemen
 
 def test_decoder_preset_without_context(
     decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """The public preset defaults to context-free decoding."""
     input, _ = x_context_inp
@@ -416,7 +417,7 @@ def visibility_decoder(
 @pytest.mark.parametrize("norm_placement", ["pre", "post", "sandwich", "reordered"])
 def test_decoder_runtime_masks(
     visibility_decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """Mode/tensor equivalence and excluded-context invariance hold across the full stack."""
     from tests.conftest import atol
@@ -447,7 +448,7 @@ def test_decoder_runtime_masks(
 
 def test_decoder_rejects_cross_mask_without_context(
     decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """A context mask must never be accepted and silently ignored."""
     input, _ = x_context_inp
@@ -457,7 +458,7 @@ def test_decoder_rejects_cross_mask_without_context(
 
 def test_decoder_tensor_masks_compile_and_export(
     decoder: TransformerDecoder,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """Masks remain graph inputs whose values can change after tracing."""
     input, context = x_context_inp
@@ -487,7 +488,7 @@ def gradient_decoder(config: TransformerDecoderConfig, device: torch.device) -> 
 
 
 @pytest.fixture
-def gradient_inputs(device: torch.device) -> tuple[PaddedInput, PaddedInput]:
+def gradient_inputs(device: torch.device) -> tuple[PaddedTensor, PaddedTensor]:
     """Keep original leaf tensors available for checking excluded-token gradients."""
     input = make_padded_input(
         torch.randn(B, N, D, device=device, requires_grad=True),
@@ -503,19 +504,18 @@ def gradient_inputs(device: torch.device) -> tuple[PaddedInput, PaddedInput]:
 @pytest.mark.parametrize("packed", [False, True])
 def test_decoder_masks_exclude_gradients(
     gradient_decoder: TransformerDecoder,
-    gradient_inputs: tuple[PaddedInput, PaddedInput],
+    gradient_inputs: tuple[PaddedTensor, PaddedTensor],
     packed: bool,
 ) -> None:
     """Neither future target tokens nor excluded image tokens receive gradients."""
-    from stackformers.sequence import padded_to_packed
 
     input, context = gradient_inputs
     allowed = torch.zeros(N, S, dtype=torch.bool, device=input.x.device)
     allowed[:, :2] = True
     if packed:
         output = gradient_decoder(
-            padded_to_packed(input),
-            padded_to_packed(context),
+            input.to_packed(),
+            context.to_packed(),
             self_attn_mask="causal",
             cross_attn_mask=allowed,
         )
@@ -546,8 +546,8 @@ class MaskedDecoderExport(torch.nn.Module):
     @override
     def forward(
         self,
-        input: PaddedInput,
-        context: PaddedInput,
+        input: PaddedTensor,
+        context: PaddedTensor,
         self_mask: torch.Tensor,
         cross_mask: torch.Tensor,
     ) -> torch.Tensor:
@@ -583,13 +583,13 @@ def test_decoder_runtime_masks_onnx(
         shapes[tensor] = {1: s}
     shapes[self_mask] = {0: n, 1: n}
     shapes[cross_mask] = {0: n, 1: s}
-    resized_input = PaddedInput(
+    resized_input = PaddedTensor(
         *(
             tensor[:, :3]
             for tensor in (input.x, materialize_padding_mask(input), input.abs_positions)
         )
     )
-    resized_context = PaddedInput(
+    resized_context = PaddedTensor(
         *(
             tensor[:, :5]
             for tensor in (context.x, materialize_padding_mask(context), context.abs_positions)

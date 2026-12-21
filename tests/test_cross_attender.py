@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 import torch
 
@@ -16,7 +18,6 @@ from stackformers.cross_attender import (
 from stackformers.feedforward.config import SwiGLUConfig
 from stackformers.norm.config import NormPlacement, RMSNormConfig
 from stackformers.presets.cross_attender import CrossAttender, CrossAttenderConfig
-from stackformers.sequence import PaddedInput, make_padded_input
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
 from tests.norm_topology_helpers import (
     AffineNorm,
@@ -26,6 +27,10 @@ from tests.norm_topology_helpers import (
     expected_norm,
     make_topology_input,
 )
+from tests.sequence_helpers import make_padded_input
+
+if TYPE_CHECKING:
+    from stackformers.sequence import PaddedTensor
 
 B, N, S, D, H, DH = 2, 8, 12, 64, 4, 16
 
@@ -110,7 +115,7 @@ def cross_attender(
 @pytest.fixture
 def x_context_inp(
     device_dtype: tuple[torch.device, torch.dtype],
-) -> tuple[PaddedInput, PaddedInput]:
+) -> tuple[PaddedTensor, PaddedTensor]:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     context = torch.randn(B, S, D, device=device, dtype=dtype)
@@ -121,7 +126,7 @@ def x_context_inp(
 
 def test_cross_attender_output_shape(
     cross_attender: CrossAttender,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     x_inp, ctx_inp = x_context_inp
     out = cross_attender(x_inp, ctx_inp)
@@ -305,7 +310,7 @@ def visibility_cross_attender(
 @pytest.mark.parametrize("norm_placement", ["pre", "post", "sandwich", "reordered"])
 def test_cross_attender_runtime_mask(
     visibility_cross_attender: CrossAttender,
-    x_context_inp: tuple[PaddedInput, PaddedInput],
+    x_context_inp: tuple[PaddedTensor, PaddedTensor],
 ) -> None:
     """Excluded context cannot affect any layer of the cross-attender preset."""
     input, context = x_context_inp

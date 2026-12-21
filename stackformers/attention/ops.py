@@ -9,13 +9,14 @@ import torch.nn.functional as F
 from einops import rearrange, repeat
 from torch import Tensor
 
+from stackformers.attention.onnx_backend import onnx_lowering, packed_token_indices
 from stackformers.attention.varlen_backend import try_varlen_attn
 from stackformers.sequence import AllValid, PaddedTensor
 
 if TYPE_CHECKING:
     from jaxtyping import Float
 
-    from stackformers.sequence import PackedSequence, PackedTensor
+    from stackformers.sequence import PackedTensor
 
 
 def _repeat_padded_kv_heads(
@@ -105,6 +106,7 @@ def _sdpa_with_empty_rows(q: Tensor, k: Tensor, v: Tensor, attn_mask: Tensor) ->
     return out.masked_fill(empty_rows, 0.0)
 
 
+@onnx_lowering(packed_token_indices)
 def _cu_to_indices(cu: Tensor, b: int) -> tuple[Tensor, Tensor]:
     """Return ``(batch_idx, pos_idx)``, each shape ``(nt,)``, from ``cu_seqlens``.
 
@@ -146,8 +148,8 @@ def packed_attn_or_fallback(
     q: Tensor,
     k: Tensor,
     v: Tensor,
-    q_seq: PackedTensor | PackedSequence,
-    k_seq: PackedTensor | PackedSequence,
+    q_seq: PackedTensor,
+    k_seq: PackedTensor,
     causal: bool,
     window_size: int | None,
     bias: Tensor | None,

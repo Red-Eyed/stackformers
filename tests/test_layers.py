@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import io
+from typing import TYPE_CHECKING
 
 import pytest
 import torch
@@ -23,7 +24,6 @@ from stackformers.layers import (
 from stackformers.norm.config import RMSNormConfig
 from stackformers.norm.factory import build_norm
 from stackformers.positional.none import NoPosEncoding
-from stackformers.sequence import PaddedInput, make_padded_input
 from tests.export_utils import ONNX_OPSET_CASES, ExportShapeMode, export_and_run
 from tests.norm_topology_helpers import (
     AffineNorm,
@@ -31,6 +31,10 @@ from tests.norm_topology_helpers import (
     ScaleSelfAttention,
     make_topology_input,
 )
+from tests.sequence_helpers import make_padded_input
+
+if TYPE_CHECKING:
+    from stackformers.sequence import PaddedTensor
 
 B, N, D, H, DH = 2, 16, 64, 4, 16
 
@@ -82,7 +86,7 @@ def _legacy_order_test_layer() -> TransformerLayer:
     )
 
 
-def _order_test_input(*, requires_grad: bool = False) -> PaddedInput:
+def _order_test_input(*, requires_grad: bool = False) -> PaddedTensor:
     """Build a small deterministic padded input for placement tests."""
     return make_topology_input(requires_grad=requires_grad)
 
@@ -102,7 +106,7 @@ def layer(device_dtype: tuple[torch.device, torch.dtype]) -> TransformerLayer:
 
 
 @pytest.fixture
-def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
+def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedTensor:
     device, dtype = device_dtype
     x = torch.randn(B, N, D, device=device, dtype=dtype)
     mask = torch.ones(B, N, dtype=torch.bool, device=device)
@@ -111,7 +115,7 @@ def x_pad(device_dtype: tuple[torch.device, torch.dtype]) -> PaddedInput:
 
 def test_transformer_layer_output_shape(
     layer: TransformerLayer,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     out = layer(x_pad)
     assert out.x.shape == (B, N, D)
@@ -119,7 +123,7 @@ def test_transformer_layer_output_shape(
 
 def test_transformer_layer_residual_connection(
     layer: TransformerLayer,
-    x_pad: PaddedInput,
+    x_pad: PaddedTensor,
 ) -> None:
     out = layer(x_pad)
     assert not torch.allclose(out.x, x_pad.x)

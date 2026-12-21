@@ -62,37 +62,37 @@ def decoder(packed: bool, topology: sf.NormPlacement, kv_heads: int) -> sf.Trans
 
 
 @pytest.fixture
-def memory() -> sf.PaddedInput:
+def memory() -> sf.PaddedTensor:
     """Use nonzero, nonconsecutive context coordinates to expose lost cross RoPE."""
     x = torch.linspace(-0.8, 1.2, 80).reshape(1, 5, 16)
     positions = torch.tensor([0.5, 1.75, 3.0, 5.5, 8.0]).reshape(1, 5, 1)
-    return sf.PaddedInput(x, sf.AllValid(), positions)
+    return sf.PaddedTensor(x, sf.AllValid(), positions)
 
 
 @pytest.fixture
-def target() -> sf.PaddedInput:
+def target() -> sf.PaddedTensor:
     """Four distinct target tokens with explicit absolute positions."""
     x = torch.cos(torch.arange(64).reshape(1, 4, 16) * 0.23)
     positions = torch.arange(4, dtype=torch.float32).reshape(1, 4, 1)
-    return sf.PaddedInput(x, sf.AllValid(), positions)
+    return sf.PaddedTensor(x, sf.AllValid(), positions)
 
 
-def _padded(input: sf.PaddedInput) -> sf.PaddedInput:
+def _padded(input: sf.PaddedTensor) -> sf.PaddedTensor:
     """Represent the same values through the generic all-true padded contract."""
     mask = torch.ones(input.x.shape[:2], dtype=torch.bool, device=input.x.device)
-    return sf.PaddedInput(input.x, mask, input.abs_positions)
+    return sf.PaddedTensor(input.x, mask, input.abs_positions)
 
 
-def _token(input: sf.PaddedInput, index: int) -> sf.PaddedInput:
+def _token(input: sf.PaddedTensor, index: int) -> sf.PaddedTensor:
     """Select one token without resetting its absolute coordinates."""
-    return sf.PaddedInput(
+    return sf.PaddedTensor(
         input.x[:, index : index + 1], sf.AllValid(), input.abs_positions[:, index : index + 1]
     )
 
 
-def _prefix(input: sf.PaddedInput, length: int) -> sf.PaddedInput:
+def _prefix(input: sf.PaddedTensor, length: int) -> sf.PaddedTensor:
     """Retain a complete causal prefix for the independent reference path."""
-    return sf.PaddedInput(input.x[:, :length], sf.AllValid(), input.abs_positions[:, :length])
+    return sf.PaddedTensor(input.x[:, :length], sf.AllValid(), input.abs_positions[:, :length])
 
 
 @pytest.fixture
@@ -113,17 +113,17 @@ def compilation_cache() -> Iterator[None]:
 @pytest.mark.usefixtures("inference")
 def test_multi_step_parity(
     decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
-    target: sf.PaddedInput,
+    memory: sf.PaddedTensor,
+    target: sf.PaddedTensor,
     device_dtype: tuple[torch.device, torch.dtype],
 ) -> None:
     """Functional cached decoding matches padded/full-prefix paths without changing state."""
     device, dtype = device_dtype
     decoder.to(device=device, dtype=dtype)
-    memory = sf.PaddedInput(
+    memory = sf.PaddedTensor(
         memory.x.to(device=device, dtype=dtype), sf.AllValid(), memory.abs_positions.to(device)
     )
-    target = sf.PaddedInput(
+    target = sf.PaddedTensor(
         target.x.to(device=device, dtype=dtype), sf.AllValid(), target.abs_positions.to(device)
     )
     state = {name: value.clone() for name, value in decoder.state_dict().items()}
@@ -151,8 +151,8 @@ def test_multi_step_parity(
 @pytest.mark.usefixtures("inference")
 def test_bfloat16_autocast(
     decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
-    target: sf.PaddedInput,
+    memory: sf.PaddedTensor,
+    target: sf.PaddedTensor,
 ) -> None:
     """Both cache strategies retain bf16 projections under float32-weight autocast."""
     functional = sf.AllValidCachedDecoderWrapper(decoder)
@@ -178,7 +178,7 @@ def test_bfloat16_autocast(
 @pytest.mark.usefixtures("inference", "compilation_cache")
 def test_context_free_export_and_compile(
     decoder: sf.TransformerDecoder,
-    target: sf.PaddedInput,
+    target: sf.PaddedTensor,
 ) -> None:
     """Functional all-valid decoding remains traceable without cross-attention."""
     wrapper = sf.AllValidCachedDecoderWrapper(decoder)
@@ -193,7 +193,7 @@ def test_context_free_export_and_compile(
     torch.testing.assert_close(compiled(*args), expected)
 
 
-def test_admission(decoder: sf.TransformerDecoder, target: sf.PaddedInput) -> None:
+def test_admission(decoder: sf.TransformerDecoder, target: sf.PaddedTensor) -> None:
     """Reject multi-token calls and padded records before projection execution."""
     wrapper = sf.AllValidCachedDecoderWrapper(decoder)
     with pytest.raises(ValueError, match="exactly one token"):
@@ -244,8 +244,8 @@ def test_packed_glu_graph(
 @pytest.mark.usefixtures("inference")
 def test_integrated_conversion(
     decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
-    target: sf.PaddedInput,
+    memory: sf.PaddedTensor,
+    target: sf.PaddedTensor,
 ) -> None:
     """Conversion retains shared wrapper references and restores exact source checkpoints."""
     sf.to_unpacked(decoder)
@@ -288,8 +288,8 @@ def heterogeneous_decoder(decoder: sf.TransformerDecoder, packed: bool) -> sf.Tr
 @pytest.mark.usefixtures("inference")
 def test_allocate_from_actual_self_attention(
     heterogeneous_decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
-    target: sf.PaddedInput,
+    memory: sf.PaddedTensor,
+    target: sf.PaddedTensor,
 ) -> None:
     """Both allocators honor per-layer self geometry and keep decoding numerically correct."""
     decoder = heterogeneous_decoder
@@ -318,8 +318,8 @@ def test_allocate_from_actual_self_attention(
 @pytest.mark.usefixtures("inference")
 def test_onnx_dynamic_past(
     decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
-    target: sf.PaddedInput,
+    memory: sf.PaddedTensor,
+    target: sf.PaddedTensor,
     packed: bool,
     opset: int,
 ) -> None:
@@ -383,7 +383,7 @@ def test_onnx_dynamic_past(
 @pytest.mark.usefixtures("inference")
 def test_encoder_and_cross_builder_export(
     decoder: sf.TransformerDecoder,
-    memory: sf.PaddedInput,
+    memory: sf.PaddedTensor,
     packed: bool,
     opset: int,
 ) -> None:
