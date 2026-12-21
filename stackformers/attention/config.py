@@ -296,3 +296,11 @@ CrossAttentionVariantConfig = Annotated[
     Field(discriminator="kind"),
     BeforeValidator(_legacy_cross_attention_kind),
 ]
+
+
+class LearnableSinkConfig(BaseModel):
+    """One learnable zero-value sink logit per query head."""
+
+    kind: Literal["learnable_sink"] = "learnable_sink"
+    heads: int = Field(gt=0)
+    init_logit: float = 0.0
