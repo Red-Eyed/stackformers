@@ -9,11 +9,13 @@ import torch
 from einops import einsum, rearrange
 from torch import nn
 
+from stackformers.positional.rope_nd import _axis_frequency_ladder
+
 if TYPE_CHECKING:
     from jaxtyping import Float
     from torch import Tensor
 
-    from stackformers.positional.config import CompassRoPE2DConfig
+    from stackformers.positional.config import RoPENDConfig
 
 
 class CompassRotaryEmbedding2D(nn.Module):
@@ -22,16 +24,17 @@ class CompassRotaryEmbedding2D(nn.Module):
     dft_cos: Float[Tensor, "pairs pairs"]
     dft_sin: Float[Tensor, "pairs pairs"]
 
-    def __init__(self, config: CompassRoPE2DConfig) -> None:
+    def __init__(self, config: RoPENDConfig, *, heads: int) -> None:
         """Initialize a geometric radial ladder and sample one angle per bin and head."""
         super().__init__()
-        self.heads = config.heads
+        self.heads = heads
         self.dim_head = config.dim_head
         pairs = config.dim_head // 2
         indices = torch.arange(pairs, dtype=torch.float32)
-        radii = config.base ** (-indices / pairs)
-        radial_noise = torch.empty(config.heads, pairs).uniform_(0.99, 1.01)
-        angle_offsets = torch.rand(config.heads, pairs)
+        minimum, maximum = config.axis_ranges[0]
+        radii = _axis_frequency_ladder(minimum, maximum, pairs)
+        radial_noise = torch.empty(heads, pairs).uniform_(0.99, 1.01)
+        angle_offsets = torch.rand(heads, pairs)
         self.radii = nn.Parameter(radii * radial_noise)
         self.angles = nn.Parameter((indices + angle_offsets) * (math.tau / pairs))
 

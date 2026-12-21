@@ -4,20 +4,14 @@ from typing import TYPE_CHECKING, assert_never
 
 from stackformers.positional.compass_rope import CompassRotaryEmbedding2D
 from stackformers.positional.config import (
-    CompassRoPE2DConfig,
-    DirectionalRoPEConfig,
+    AxialFrequencies,
+    CompassFrequencies,
     LearnedPosEncodingConfig,
     NoPosEncodingConfig,
     PosEncodingConfig,
     RoPE1DConfig,
     RoPE2DConfig,
-    RoPEConfig,
     RoPENDConfig,
-    UniformDirectionalRoPE2DConfig,
-)
-from stackformers.positional.directional_rope import (
-    DirectionalRotaryEmbedding,
-    uniform_2d_frequencies,
 )
 from stackformers.positional.learned import LearnedPosEncoding
 from stackformers.positional.none import NoPosEncoding
@@ -29,30 +23,24 @@ if TYPE_CHECKING:
     from stackformers.positional.protocols import PosEncoding
 
 
-def build_rope(config: RoPEConfig) -> PosEncoding:
-    """Construct a rotary positional encoding from the selected config variant."""
+def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
     match config:
         case RoPE1DConfig():
             return RotaryEmbedding1D(config)
         case RoPE2DConfig():
             return RotaryEmbedding2D(config)
         case RoPENDConfig():
-            return RotaryEmbeddingND(config)
-        case DirectionalRoPEConfig():
-            return DirectionalRotaryEmbedding(config)
-        case UniformDirectionalRoPE2DConfig():
-            return DirectionalRotaryEmbedding(uniform_2d_frequencies(config))
-        case CompassRoPE2DConfig():
-            return CompassRotaryEmbedding2D(config)
-        case _:
-            assert_never(config)
-
-
-def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
-    match config:
+            frequencies = config.frequencies
+            match frequencies:
+                case AxialFrequencies():
+                    return RotaryEmbeddingND(config)
+                case CompassFrequencies(heads=heads):
+                    return CompassRotaryEmbedding2D(config, heads=heads)
+                case _:
+                    assert_never(frequencies)
         case NoPosEncodingConfig():
             return NoPosEncoding(config)
         case LearnedPosEncodingConfig():
             return LearnedPosEncoding(config)
         case _:
-            return build_rope(config)
+            assert_never(config)

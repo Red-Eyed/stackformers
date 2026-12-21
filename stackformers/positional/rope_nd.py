@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
+from einops import rearrange
 from torch import Tensor
 
 from stackformers.positional.rope1d import _apply_rope
@@ -15,37 +16,22 @@ if TYPE_CHECKING:
     from stackformers.positional.config import RoPENDConfig
 
 
+def _axis_frequency_ladder(minimum: float, maximum: float, bands: int) -> Float[Tensor, "bands"]:
+    """Span half-periods from the finest gap to twice the maximum offset."""
+    omega_hi = math.pi / minimum
+    omega_lo = math.pi / (2.0 * maximum)
+    steps = torch.linspace(math.log(omega_hi), math.log(omega_lo), bands)
+    return torch.exp(steps)
+
+
 def _frequency_ladder(config: RoPENDConfig) -> Tensor:
-    """Band frequencies in *coordinate units*, from finest resolvable to whole-domain.
-
-    Deliberately has no ``base``. RoPE's usual ``base ** (-2i/d)`` ladder pins its fastest band
-    at ω=1, i.e. a wavelength of exactly 2π coordinate units, whatever the base — so ``base``
-    can only stretch the slow end, and the ladder lands correctly only when tokens happen to
-    sit one unit apart. That holds for text and for patch grids; it is meaningless for
-    continuous coordinates, where the band range is fixed by the data instead.
-
-    Both ends are a half turn over the scale they name — ω = π / scale:
-
-        ω_hi = π / r_min       half-period r_min. The finest separation the model must resolve
-                               is turned through π, the furthest two points can be driven apart
-                               on a circle. Any faster is past Nyquist, and distinct offsets
-                               start aliasing onto the same rotation.
-
-        ω_lo = π / (2·r_max)   half-period 2·r_max. Attention sees *signed* offsets, spanning
-                               [−r_max, +r_max] — a width of 2·r_max, not r_max — so the slowest
-                               band turns through at most π across the entire domain. It cannot
-                               wrap, which leaves it monotone in the offset: a coarse ramp the
-                               model can read directly as displacement.
-
-    Nothing here is tuned, and there is no knob left to set: two measured distances fix the
-    ladder. Its *shape* depends only on the dynamic range r_max / r_min, so the encoding is
-    invariant to the units the coordinates are expressed in — metres, pixels, or normalised to
-    [0, 1] all give the same result. That is precisely the property ``base`` does not have.
-    """
-    omega_hi = math.pi / config.r_min
-    omega_lo = math.pi / (2.0 * config.r_max)
-    steps = torch.linspace(math.log(omega_hi), math.log(omega_lo), config.bands_per_axis)
-    return torch.exp(steps)  # fastest band first, matching the 1-D/2-D convention
+    """Store a single ladder for shared bounds or one ladder per axis."""
+    ranges = config.axis_ranges
+    first, *rest = ranges
+    bands = config.bands_per_axis
+    if all(bounds == first for bounds in rest):
+        return _axis_frequency_ladder(*first, bands)
+    return torch.stack([_axis_frequency_ladder(lo, hi, bands) for lo, hi in ranges])
 
 
 class RotaryEmbeddingND(nn.Module):
@@ -67,6 +53,8 @@ class RotaryEmbeddingND(nn.Module):
 
     def __init__(self, config: RoPENDConfig) -> None:
         super().__init__()
+        if config.frequencies.kind != "axial":
+            raise ValueError("Use build_pos_encoding to construct Compass RoPE")
         self.coords = config.coords
         self.register_buffer("inv_freq", _frequency_ladder(config), persistent=False)
 
@@ -82,10 +70,9 @@ class RotaryEmbeddingND(nn.Module):
 
         float32 keeps half-precision coordinates from losing the outer product's precision.
         """
-        inv: Tensor = self.inv_freq
-        pos = positions.to(dtype=torch.float32)
-        per_axis = [pos[..., i].unsqueeze(-1) * inv.float() for i in range(self.coords)]
-        half = torch.cat(per_axis, dim=-1)  # (..., dh//2)
+        coordinates = rearrange(positions.float(), "... c -> ... c 1")
+        angles = coordinates * self.inv_freq.float()
+        half = rearrange(angles, "... c bands -> ... (c bands)")
         return torch.cat([half, half], dim=-1)  # (..., dh)
 
     def _encode(

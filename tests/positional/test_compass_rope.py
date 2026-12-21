@@ -6,41 +6,56 @@ from einops import rearrange
 from pydantic import TypeAdapter, ValidationError
 
 from stackformers import (
-    CompassRoPE2DConfig,
+    CompassFrequencies,
     PosEncodingConfig,
-    RoPEConfig,
+    RoPENDConfig,
     build_pos_encoding,
-    build_rope,
 )
 from stackformers.positional.compass_rope import CompassRotaryEmbedding2D
 from tests.conftest import atol
 
 
 @pytest.fixture
-def config() -> CompassRoPE2DConfig:
-    return CompassRoPE2DConfig(heads=2, dim_head=10)
+def config() -> RoPENDConfig:
+    return RoPENDConfig(
+        dim_head=10, r_min=1.0, r_max=(64.0, 64.0), frequencies=CompassFrequencies(heads=2)
+    )
 
 
 @pytest.fixture
-def rope(config: CompassRoPE2DConfig) -> CompassRotaryEmbedding2D:
-    layer = build_rope(config)
+def rope(config: RoPENDConfig) -> CompassRotaryEmbedding2D:
+    layer = build_pos_encoding(config)
     assert isinstance(layer, CompassRotaryEmbedding2D)
     return layer
 
 
-def test_config_round_trip_and_dispatch(config: CompassRoPE2DConfig) -> None:
-    rope_adapter = TypeAdapter(RoPEConfig)
-    positional_adapter = TypeAdapter(PosEncodingConfig)
-    payload = rope_adapter.dump_json(config)
-    assert rope_adapter.validate_json(payload) == config
-    restored = positional_adapter.validate_json(payload)
+def test_config_round_trip_and_dispatch(config: RoPENDConfig) -> None:
+    adapter = TypeAdapter(PosEncodingConfig)
+    restored = adapter.validate_json(adapter.dump_json(config))
     assert restored == config
     assert isinstance(build_pos_encoding(restored), CompassRotaryEmbedding2D)
 
 
-def test_rejects_odd_head_width() -> None:
-    with pytest.raises(ValidationError, match="dim_head"):
-        CompassRoPE2DConfig(heads=2, dim_head=5)
+@pytest.mark.parametrize(
+    ("coords", "dim_head", "r_min", "message"),
+    [
+        (3, 10, 1.0, "two coordinate axes"),
+        (2, 5, 1.0, "even dim_head"),
+        (2, 2, 1.0, "at least 4"),
+        (2, 10, (1.0, 2.0), "matching bounds"),
+    ],
+)
+def test_invalid_compass_geometry(
+    coords: int, dim_head: int, r_min: float | tuple[float, ...], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        RoPENDConfig(
+            dim_head=dim_head,
+            coords=coords,
+            r_min=r_min,
+            r_max=64.0,
+            frequencies=CompassFrequencies(heads=2),
+        )
 
 
 def _reference_rotation(
@@ -84,7 +99,7 @@ def test_dft_and_layouts(
 
 
 def test_trainable_frequencies(
-    rope: CompassRotaryEmbedding2D, config: CompassRoPE2DConfig, device: torch.device
+    rope: CompassRotaryEmbedding2D, config: RoPENDConfig, device: torch.device
 ) -> None:
     rope = rope.to(device)
     q = torch.randn(3, rope.heads, rope.dim_head, device=device)
@@ -98,6 +113,8 @@ def test_trainable_frequencies(
         assert torch.isfinite(parameter.grad).all()
         assert torch.count_nonzero(parameter.grad)
 
-    restored = CompassRotaryEmbedding2D(config).to(device)
+    restored = build_pos_encoding(config)
+    assert isinstance(restored, CompassRotaryEmbedding2D)
+    restored = restored.to(device)
     restored.load_state_dict(rope.state_dict())
     torch.testing.assert_close(restored.forward_packed(q, k, positions, positions), (q_out, k_out))
