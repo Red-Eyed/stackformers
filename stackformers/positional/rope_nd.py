@@ -56,7 +56,7 @@ class RotaryEmbeddingND(nn.Module):
         if config.frequencies.kind != "axial":
             raise ValueError("Use build_pos_encoding to construct Compass RoPE")
         self.coords = config.coords
-        self.register_buffer("inv_freq", _frequency_ladder(config), persistent=False)
+        self.inv_freq = nn.Buffer(_frequency_ladder(config), persistent=False)
 
     @torch.no_grad()
     def _freqs_from_positions(self, positions: Tensor) -> Tensor:

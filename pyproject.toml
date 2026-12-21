@@ -24,7 +24,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "torch>=2.2",
+    "torch>=2.5",
     "einops>=0.7",
     "jaxtyping>=0.2",
     "beartype>=0.18",

@@ -45,8 +45,8 @@ class CompassRotaryEmbedding2D(nn.Module):
         # Store the unitary DFT as real buffers so export uses ordinary real tensor ops.
         phase = torch.outer(indices, indices) * (-math.tau / pairs)
         norm = math.sqrt(pairs)
-        self.register_buffer("dft_cos", phase.cos() / norm, persistent=False)
-        self.register_buffer("dft_sin", phase.sin() / norm, persistent=False)
+        self.dft_cos = nn.Buffer(phase.cos() / norm, persistent=False)
+        self.dft_sin = nn.Buffer(phase.sin() / norm, persistent=False)
 
     def _frequency_vectors(self) -> Float[Tensor, "h pairs 2"]:
         """Take the unitary DFT of the complex polar frequencies along each head's pairs."""
