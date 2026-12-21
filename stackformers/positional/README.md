@@ -28,3 +28,18 @@ The `PosEncoding` protocol exposes two methods — `forward_padded` and `forward
 1. Add a config class with a `kind: Literal[...]` discriminator to `config.py` and include it in the `PosEncodingConfig` union.
 2. Implement the class satisfying `PosEncoding` (and optionally `PackedPosEncoding`) structurally.
 3. Add a `case` branch in `factory.py::build_pos_encoding`.
+
+
+## Directional rotary encoding
+
+`DirectionalRoPEConfig` accepts one frequency vector per rotary channel pair.
+The phase is the dot product of this vector with a token's coordinates. Axial RoPE is
+one special case; fixed non-axial directions preserve the same relative-phase identity.
+
+`UniformDirectionalRoPE2DConfig` constructs a fixed equally spaced half-circle
+direction grid at each frequency band. It reuses the coordinate-unit scale convention
+of RoPE-ND (`r_min` and `r_max`). Use explicit vectors for other dimensionalities.
+This is an exploratory baseline motivated by [Compass-RoPE](https://proceedings.mlr.press/v306/min26f.html),
+not a faithful implementation of its learned DFT parameterization. Isotropic sampling
+of directions does not guarantee rotation-invariant attention. Retraining and resolution
+generalization experiments are needed.

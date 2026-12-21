@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -132,6 +133,55 @@ class RoPENDConfig(BaseModel):
         return self.dim_head // (2 * self.coords)
 
 
+class DirectionalRoPEConfig(BaseModel):
+    """Explicit frequency vectors for rotary channel pairs in any coordinate space."""
+
+    kind: Literal["directional_rope"] = "directional_rope"
+    dim_head: int = Field(gt=0)
+    coords: int = Field(gt=0)
+    frequency_vectors: tuple[tuple[float, ...], ...]
+
+    @model_validator(mode="after")
+    def _check(self) -> DirectionalRoPEConfig:
+        return unwrap_or_raise(self._geometry_result())
+
+    def _geometry_result(self) -> Result[DirectionalRoPEConfig, ValueError]:
+        if self.dim_head % 2 or len(self.frequency_vectors) != self.dim_head // 2:
+            return Err(ValueError("expected one frequency vector per rotary channel pair"))
+        if any(len(vector) != self.coords for vector in self.frequency_vectors):
+            return Err(ValueError("each frequency vector must have coords components"))
+        if any(not math.isfinite(value) for vector in self.frequency_vectors for value in vector):
+            return Err(ValueError("frequency vectors must be finite"))
+        return Ok(self)
+
+
+class UniformDirectionalRoPE2DConfig(BaseModel):
+    """Fixed evenly spaced directions and geometric frequency bands in coordinate units."""
+
+    kind: Literal["uniform_directional_rope_2d"] = "uniform_directional_rope_2d"
+    dim_head: int = Field(gt=0)
+    directions: int = Field(ge=2)
+    r_min: float = Field(gt=0.0)
+    r_max: float = Field(gt=0.0)
+
+    @model_validator(mode="after")
+    def _check(self) -> UniformDirectionalRoPE2DConfig:
+        return unwrap_or_raise(self._geometry_result())
+
+    def _geometry_result(self) -> Result[UniformDirectionalRoPE2DConfig, ValueError]:
+        if self.dim_head % (2 * self.directions) or self.bands < 2:
+            return Err(ValueError("head width must contain at least two pairs per direction"))
+        if not math.isfinite(self.r_min) or not math.isfinite(self.r_max):
+            return Err(ValueError("coordinate scales must be finite"))
+        if self.r_max <= self.r_min:
+            return Err(ValueError("r_max must exceed r_min"))
+        return Ok(self)
+
+    @property
+    def bands(self) -> int:
+        return self.dim_head // (2 * self.directions)
+
+
 class NoPosEncodingConfig(BaseModel):
     kind: Literal["none"] = "none"
 
@@ -145,6 +195,12 @@ class LearnedPosEncodingConfig(BaseModel):
 
 
 PosEncodingConfig = Annotated[
-    RoPE1DConfig | RoPE2DConfig | RoPENDConfig | NoPosEncodingConfig | LearnedPosEncodingConfig,
+    RoPE1DConfig
+    | RoPE2DConfig
+    | RoPENDConfig
+    | DirectionalRoPEConfig
+    | UniformDirectionalRoPE2DConfig
+    | NoPosEncodingConfig
+    | LearnedPosEncodingConfig,
     Field(discriminator="kind"),
 ]

@@ -3,12 +3,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, assert_never
 
 from stackformers.positional.config import (
+    DirectionalRoPEConfig,
     LearnedPosEncodingConfig,
     NoPosEncodingConfig,
     PosEncodingConfig,
     RoPE1DConfig,
     RoPE2DConfig,
     RoPENDConfig,
+    UniformDirectionalRoPE2DConfig,
+)
+from stackformers.positional.directional_rope import (
+    DirectionalRotaryEmbedding,
+    uniform_2d_frequencies,
 )
 from stackformers.positional.learned import LearnedPosEncoding
 from stackformers.positional.none import NoPosEncoding
@@ -28,6 +34,10 @@ def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
             return RotaryEmbedding2D(config)
         case RoPENDConfig():
             return RotaryEmbeddingND(config)
+        case DirectionalRoPEConfig():
+            return DirectionalRotaryEmbedding(config)
+        case UniformDirectionalRoPE2DConfig():
+            return DirectionalRotaryEmbedding(uniform_2d_frequencies(config))
         case NoPosEncodingConfig():
             return NoPosEncoding(config)
         case LearnedPosEncodingConfig():

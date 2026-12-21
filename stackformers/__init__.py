@@ -106,6 +106,8 @@ from stackformers.norm.factory import NormConfig, build_norm
 from stackformers.norm.protocols import Norm
 from stackformers.packing import to_packed, to_unpacked
 from stackformers.positional import (
+    DirectionalRoPEConfig,
+    DirectionalRotaryEmbedding,
     LearnedPosEncoding,
     LearnedPosEncodingConfig,
     NoPosEncoding,
@@ -118,8 +120,10 @@ from stackformers.positional import (
     RotaryEmbedding1D,
     RotaryEmbedding2D,
     RotaryEmbeddingND,
+    UniformDirectionalRoPE2DConfig,
     YaRNConfig,
     build_pos_encoding,
+    uniform_2d_frequencies,
 )
 from stackformers.preallocated_decoder import (
     PreallocatedCachedDecoderWrapper,
@@ -250,6 +254,10 @@ __all__ = [
     "LayerNormConfig",
     "NormConfig",
     # configs — positional
+    "DirectionalRoPEConfig",
+    "DirectionalRotaryEmbedding",
+    "UniformDirectionalRoPE2DConfig",
+    "uniform_2d_frequencies",
     "RoPE1DConfig",
     "RoPE2DConfig",
     "RoPENDConfig",
