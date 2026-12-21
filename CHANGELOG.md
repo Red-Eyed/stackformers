@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
+## [5.2.0]
+
+### Backwards Incompatible Changes
+
+- Raise the minimum PyTorch version from 2.2 to 2.5 for typed rotary buffers. Upgrade
+  PyTorch before installing this version in an environment pinned to PyTorch 2.2–2.4.
+  [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+
+### New Features
+
+- Select learnable 2D Compass frequencies through `RoPENDConfig` and `CompassFrequencies`.
+  Compass learns per-head polar frequencies with DFT mixing and requires shared coordinate
+  bounds and matching query and key head counts. [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+- Set `r_min` and `r_max` in `RoPENDConfig` as shared scalars or per-axis tuples. Tuple entries
+  follow `abs_positions` order, and scalar values broadcast across the axes.
+  [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+
 ## [5.1.1]
 
 ### Improvements

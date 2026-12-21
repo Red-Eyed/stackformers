@@ -1,6 +1,7 @@
 """Public positional-encoding configurations, implementations, and builder."""
 
 from stackformers.positional.config import (
+    CompassFrequencies,
     LearnedPosEncodingConfig,
     NoPosEncodingConfig,
     PosEncodingConfig,
@@ -18,6 +19,7 @@ from stackformers.positional.rope2d import RotaryEmbedding2D
 from stackformers.positional.rope_nd import RotaryEmbeddingND
 
 __all__ = [
+    "CompassFrequencies",
     "LearnedPosEncoding",
     "LearnedPosEncodingConfig",
     "NoPosEncoding",

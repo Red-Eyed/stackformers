@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, assert_never
 
+from stackformers.positional.compass_rope import CompassRotaryEmbedding2D
 from stackformers.positional.config import (
+    AxialFrequencies,
+    CompassFrequencies,
     LearnedPosEncodingConfig,
     NoPosEncodingConfig,
     PosEncodingConfig,
@@ -27,7 +30,14 @@ def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
         case RoPE2DConfig():
             return RotaryEmbedding2D(config)
         case RoPENDConfig():
-            return RotaryEmbeddingND(config)
+            frequencies = config.frequencies
+            match frequencies:
+                case AxialFrequencies():
+                    return RotaryEmbeddingND(config)
+                case CompassFrequencies(heads=heads):
+                    return CompassRotaryEmbedding2D(config, heads=heads)
+                case _:
+                    assert_never(frequencies)
         case NoPosEncodingConfig():
             return NoPosEncoding(config)
         case LearnedPosEncodingConfig():

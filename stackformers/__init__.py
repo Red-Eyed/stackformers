@@ -106,6 +106,7 @@ from stackformers.norm.factory import NormConfig, build_norm
 from stackformers.norm.protocols import Norm
 from stackformers.packing import to_packed, to_unpacked
 from stackformers.positional import (
+    CompassFrequencies,
     LearnedPosEncoding,
     LearnedPosEncodingConfig,
     NoPosEncoding,
@@ -250,6 +251,7 @@ __all__ = [
     "LayerNormConfig",
     "NormConfig",
     # configs — positional
+    "CompassFrequencies",
     "RoPE1DConfig",
     "RoPE2DConfig",
     "RoPENDConfig",
