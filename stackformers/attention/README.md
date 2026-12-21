@@ -165,3 +165,25 @@ parameter counts and checkpoint compatibility. Positional encodings must use the
 attention head width. Rounding does not guarantee faster execution; alignment warnings still
 apply if the effective width is not a multiple of 64. New variants should reuse the shared
 config behavior so factories and modules consume the same effective width.
+
+
+## Profile-driven backend selection (experimental)
+
+The standalone `examples/benchmark_packed_backends.py` compares direct native varlen
+and compiled FlexAttention on identical equal-head packed self-attention workloads.
+Supply realistic length distributions and the intended hardware and dtype. The example
+checks forward (and optional backward) agreement before collecting warmed timings,
+separately reports first-call metadata and block-mask preparation, and emits a
+machine-readable exact workload key and median latency in microseconds.
+
+Example: `uv run python -m examples.benchmark_packed_backends --lengths 32 80 128 --repeat 32 --heads 4 --dim-head 64 --training`.
+
+`select_measured_backend` is a pure preliminary selection policy: it only prefers Flex
+when both backends have comparable measurements for the exact workload, with ties,
+missing evidence, or changed workloads selecting varlen. No unmeasured cutoff is
+hardcoded. Stock packed attention retains existing dispatch while profiles are gathered.
+This first benchmark covers pure document isolation and optional causal visibility;
+arbitrary pair masks, GQA, cross-attention, CUDA graphs, mask amortization, backend
+verification via profiling and total-model speedup remain future validation work.
+
+Reference: [PyTorch DevLog, December 17, 2026](https://docs.pytorch.org/devlogs/distributed/2026-12-17-cuda-graphable-ragged-attention-and-causal-numerics/).
