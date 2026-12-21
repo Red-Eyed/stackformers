@@ -33,7 +33,7 @@ def test_config_round_trip_and_dispatch(config: RoPENDConfig) -> None:
     adapter = TypeAdapter(PosEncodingConfig)
     restored = adapter.validate_json(adapter.dump_json(config))
     assert restored == config
-    assert isinstance(build_pos_encoding(restored), CompassRotaryEmbedding2D)
+    assert isinstance(restored.build(), CompassRotaryEmbedding2D)
 
 
 @pytest.mark.parametrize(

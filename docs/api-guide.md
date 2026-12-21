@@ -63,8 +63,23 @@ No removal version is assigned.
 
 Attention receives positional encoding as a collaborator. To change the encoding, supply a
 new object satisfying its protocol. `NoPosEncoding` implements the same interface for paths
-that do not need positional information. Config factories build these collaborators from
-explicit discriminated configuration records.
+that do not need positional information. Each concrete component config can build its module.
+Attention configs accept collaborators as arguments to `build()`, and existing factory
+functions delegate to the config.
+
+```python
+from pydantic import TypeAdapter
+
+from stackformers import FeedForwardConfig
+
+config = TypeAdapter(FeedForwardConfig).validate_json('{"kind":"swiglu","dim":192}')
+feed_forward = config.build()
+```
+
+The factory functions accept structural config protocols such as `FeedForwardSpec`. An
+application can define its own config with a readable `kind` and a compatible `build()`
+method, then pass it to the factory. If the application reads that config from JSON, it
+can include the new variant in its own Pydantic union.
 
 `PaddedTensor | PackedTensor` represents the input layout, and structural protocols let custom
 components integrate without inheriting a library base class. Compile/export support is

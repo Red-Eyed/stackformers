@@ -1,15 +1,18 @@
-"""Validated configuration types for feed-forward implementations."""
+"""Validated configuration types that build feed-forward modules."""
 
 from __future__ import annotations
 
 import warnings
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 from typing_extensions import override
 
 from stackformers._result import unwrap_or_raise
 from stackformers.alignment import AlignmentConfig
+
+if TYPE_CHECKING:
+    from stackformers.feedforward.protocols import FeedForward
 
 
 class _FFBase(BaseModel):
@@ -59,11 +62,23 @@ class SwiGLUConfig(_FFBase):
 
     kind: Literal["swiglu"] = "swiglu"
 
+    def build(self) -> FeedForward:
+        """Build a SwiGLU module."""
+        from stackformers.feedforward.swiglu import SwiGLU
+
+        return SwiGLU(self)
+
 
 class PackedSwiGLUConfig(_FFBase):
     """SwiGLU with one packed gate/value projection and packed checkpoint names."""
 
     kind: Literal["packed_swiglu"] = "packed_swiglu"
+
+    def build(self) -> FeedForward:
+        """Build a packed SwiGLU module."""
+        from stackformers.feedforward.packed_swiglu import PackedSwiGLU
+
+        return PackedSwiGLU(self)
 
 
 class HardSwishGLUConfig(_FFBase):
@@ -71,11 +86,23 @@ class HardSwishGLUConfig(_FFBase):
 
     kind: Literal["hardswish_glu"] = "hardswish_glu"
 
+    def build(self) -> FeedForward:
+        """Build a HardSwish GLU module."""
+        from stackformers.feedforward.hardswish_glu import HardSwishGLU
+
+        return HardSwishGLU(self)
+
 
 class GEGLUConfig(_FFBase):
     """Config for the GEGLU feed-forward network (Noam Shazeer, 2020)."""
 
     kind: Literal["geglu"] = "geglu"
+
+    def build(self) -> FeedForward:
+        """Build a GEGLU module."""
+        from stackformers.feedforward.geglu import GEGLU
+
+        return GEGLU(self)
 
 
 class PackedGEGLUConfig(_FFBase):
@@ -83,17 +110,35 @@ class PackedGEGLUConfig(_FFBase):
 
     kind: Literal["packed_geglu"] = "packed_geglu"
 
+    def build(self) -> FeedForward:
+        """Build a packed GEGLU module."""
+        from stackformers.feedforward.packed_geglu import PackedGEGLU
+
+        return PackedGEGLU(self)
+
 
 class PackedHardSwishGLUConfig(_FFBase):
     """HardSwish GLU with one packed gate/value projection and packed checkpoint names."""
 
     kind: Literal["packed_hardswish_glu"] = "packed_hardswish_glu"
 
+    def build(self) -> FeedForward:
+        """Build a packed HardSwish GLU module."""
+        from stackformers.feedforward.packed_hardswish_glu import PackedHardSwishGLU
+
+        return PackedHardSwishGLU(self)
+
 
 class GELUConfig(_FFBase):
     """Config for the standard GELU feed-forward network."""
 
     kind: Literal["gelu"] = "gelu"
+
+    def build(self) -> FeedForward:
+        """Build a GELU feed-forward module."""
+        from stackformers.feedforward.gelu import GELUFFN
+
+        return GELUFFN(self)
 
     @property
     @override
@@ -110,6 +155,12 @@ class ReluSquaredConfig(_FFBase):
     """
 
     kind: Literal["relu_squared"] = "relu_squared"
+
+    def build(self) -> FeedForward:
+        """Build a squared ReLU feed-forward module."""
+        from stackformers.feedforward.relu_squared import ReluSquaredFF
+
+        return ReluSquaredFF(self)
 
     @property
     @override

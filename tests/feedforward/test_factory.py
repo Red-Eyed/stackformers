@@ -2,13 +2,29 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Annotated, Literal
+
 import pytest
-from pydantic import TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
+from torch import nn
 
 from stackformers.feedforward.config import FeedForwardConfig, PackedSwiGLUConfig, SwiGLUConfig
 from stackformers.feedforward.factory import build_ff
 from stackformers.feedforward.packed_swiglu import PackedSwiGLU
 from stackformers.feedforward.swiglu import SwiGLU
+
+if TYPE_CHECKING:
+    from stackformers.feedforward.protocols import FeedForward
+
+
+class _IdentityConfig(BaseModel):
+    """An application-owned config with a tag outside the built-in union."""
+
+    kind: Literal["identity"] = "identity"
+
+    def build(self) -> FeedForward:
+        """Build the identity feed-forward module."""
+        return nn.Identity()
 
 
 @pytest.fixture(params=["separate", "packed"])
@@ -39,3 +55,13 @@ def test_conversion_config_variants() -> None:
     packed = SwiGLU(SwiGLUConfig(dim=24)).to_packed()
     assert type(packed.config) is PackedSwiGLUConfig
     assert type(packed.unpack().config) is SwiGLUConfig
+
+
+def test_build_application_config() -> None:
+    """A caller-owned JSON union can pass a custom config to the public factory."""
+    adapter = TypeAdapter(
+        Annotated[FeedForwardConfig | _IdentityConfig, Field(discriminator="kind")]
+    )
+    config = adapter.validate_json('{"kind":"identity"}')
+    assert isinstance(config, _IdentityConfig)
+    assert isinstance(build_ff(config), nn.Identity)

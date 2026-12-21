@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 adheres to [Semantic Versioning](https://semver.org/): MAJOR for breaking public API changes,
 MINOR for backwards-compatible features, PATCH for bug fixes and internal changes.
 
-## [5.2.0]
+## [5.3.0]
 
 ### Backwards Incompatible Changes
 
@@ -22,6 +22,9 @@ MINOR for backwards-compatible features, PATCH for bug fixes and internal change
 - Set `r_min` and `r_max` in `RoPENDConfig` as shared scalars or per-axis tuples. Tuple entries
   follow `abs_positions` order, and scalar values broadcast across the axes.
   [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+- Build attention, attention bias, feed-forward, normalization, and positional modules directly
+  with `config.build()`. The factory functions also accept application-defined configs that
+  satisfy the corresponding construction protocol. [#16](https://github.com/Red-Eyed/stackformers/pull/16)
 
 ## [5.1.1]
 

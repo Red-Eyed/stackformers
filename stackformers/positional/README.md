@@ -31,20 +31,19 @@ The `PosEncoding` protocol exposes two methods — `forward_padded` and `forward
 ## Compass frequencies
 
 Choose learnable [Compass-RoPE](https://proceedings.mlr.press/v306/min26f.html)
-frequencies through the same `RoPENDConfig` and positional factory.
+frequencies through `RoPENDConfig`.
 
 ```python
-from stackformers import CompassFrequencies, RoPENDConfig, build_pos_encoding
+from stackformers import CompassFrequencies, RoPENDConfig
 
-rope = build_pos_encoding(
-    RoPENDConfig(
-        dim_head=64,
-        coords=2,
-        r_min=1.0,
-        r_max=128.0,
-        frequencies=CompassFrequencies(heads=8),
-    )
+config = RoPENDConfig(
+    dim_head=64,
+    coords=2,
+    r_min=1.0,
+    r_max=128.0,
+    frequencies=CompassFrequencies(heads=8),
 )
+rope = config.build()
 ```
 
 Compass initializes the radial ladder from the shared coordinate bounds. It learns
@@ -88,5 +87,6 @@ coordinates. They also check gradients and checkpoint loading.
 
 ## Adding a new encoding
 
-Add a discriminated config variant for the relevant choice and dispatch it in
-`build_pos_encoding`. Encodings implement `PosEncoding` structurally.
+Encodings implement `PosEncoding` structurally. Add a config with a `kind` discriminator and a
+`build()` method that constructs the encoding, then include the config in `PosEncodingConfig`.
+`build_pos_encoding(config)` delegates to that method.

@@ -84,8 +84,8 @@ their original causes; unexpected programming failures may propagate.
 - Keep configs next to the classes they configure, e.g. `attention/config.py` and
   `feedforward/config.py`.
 - Keep cross-cutting configs (`LayerConfig`, `EncoderConfig`, `DecoderConfig`) in `config.py`.
-- Each module owns a `factory.py` with a `build_*` function that dispatches on config type
-  via `match`.
+- Configurable modules own a `factory.py` with `build_*` functions that delegate to the
+  concrete config's `build()` method.
 - Keep opinionated presets in `presets/`, with one file per preset class.
 - Define protocols in their owning module (`attention/protocols.py`, etc.), not a central file.
 - Implement protocols structurally; implementations do not import the protocols they implement.
@@ -96,9 +96,10 @@ Every union config type uses a `kind: Literal[...]` discriminator field so confi
 through JSON unambiguously. Define the union as an
 `Annotated[..., Field(discriminator="kind")]` alias in the same `config.py`.
 
-Each module owns its builder in a co-located `factory.py`, with the signature
-`build_*(config: *Config, ...) -> Protocol`. Presets call factories instead of instantiating
-concrete classes directly.
+Each module owns its builder in a co-located `factory.py`. Type its config parameter as the
+owning construction protocol, which exposes a readable `kind` and a `build()` method that
+returns the component protocol. Presets call factories instead of instantiating concrete
+classes directly.
 
 ## Module READMEs
 

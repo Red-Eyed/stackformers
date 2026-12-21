@@ -29,7 +29,7 @@ import FlowDiagram from './components/FlowDiagram.vue'
 import torch
 import stackformers as sf
 
-block = sf.build_ff(sf.SwiGLUConfig(dim=64, mult=3.0))
+block = sf.SwiGLUConfig(dim=64, mult=3.0).build()
 tokens = torch.randn(2, 3, 64)
 assert block(tokens).shape == tokens.shape
 ```

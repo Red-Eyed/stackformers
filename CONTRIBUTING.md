@@ -48,8 +48,8 @@ the full matrix.
 ## Proposing a component
 
 Explain the research use case and why existing composition cannot express it. Keep each
-variant focused, define its configuration next to its implementation, and extend the owning
-module's factory and README. Implement protocols structurally. Include numerical and shape
+variant focused, define its configuration next to its implementation, and follow the owning
+module's README for construction. Implement protocols structurally. Include numerical and shape
 coverage appropriate to the behavior, with compile/export checks when claiming those paths.
 
 For public API changes, follow the [compatibility rule](AGENTS.md#public-compatibility) and

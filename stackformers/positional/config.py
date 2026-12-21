@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, assert_never
+from typing import TYPE_CHECKING, Annotated, Literal, assert_never
 
 from pydantic import BaseModel, Field, model_validator
 
 from stackformers._result import unwrap_or_raise
 from stackformers.result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from stackformers.positional.protocols import PosEncoding
 
 PositiveScale = Annotated[float, Field(gt=0.0, allow_inf_nan=False)]
 AxisScale = PositiveScale | tuple[PositiveScale, ...]
@@ -56,11 +59,23 @@ class RoPE1DConfig(BaseModel):
     base: int = Field(default=10_000, gt=0)
     yarn: YaRNConfig | None = None
 
+    def build(self) -> PosEncoding:
+        """Build a one-dimensional rotary encoding."""
+        from stackformers.positional.rope1d import RotaryEmbedding1D
+
+        return RotaryEmbedding1D(self)
+
 
 class RoPE2DConfig(BaseModel):
     kind: Literal["rope2d"] = "rope2d"
     dim_head: int = Field(gt=0)
     base: int = Field(default=10_000, gt=0)
+
+    def build(self) -> PosEncoding:
+        """Build a two-dimensional rotary encoding for grid coordinates."""
+        from stackformers.positional.rope2d import RotaryEmbedding2D
+
+        return RotaryEmbedding2D(self)
 
 
 class AxialFrequencies(BaseModel, extra="forbid"):
@@ -68,12 +83,24 @@ class AxialFrequencies(BaseModel, extra="forbid"):
 
     kind: Literal["axial"] = "axial"
 
+    def _build_encoding(self, config: RoPENDConfig) -> PosEncoding:
+        """Build the rotary encoding with independent per-axis frequencies."""
+        from stackformers.positional.rope_nd import RotaryEmbeddingND
+
+        return RotaryEmbeddingND(config)
+
 
 class CompassFrequencies(BaseModel, extra="forbid"):
     """Learn polar frequencies with unitary DFT mixing in each attention head."""
 
     kind: Literal["compass"] = "compass"
     heads: int = Field(gt=0)
+
+    def _build_encoding(self, config: RoPENDConfig) -> PosEncoding:
+        """Build the rotary encoding with learnable Compass frequencies."""
+        from stackformers.positional.compass_rope import CompassRotaryEmbedding2D
+
+        return CompassRotaryEmbedding2D(config, heads=self.heads)
 
 
 class RoPENDConfig(BaseModel):
@@ -109,6 +136,10 @@ class RoPENDConfig(BaseModel):
     frequencies: Annotated[AxialFrequencies | CompassFrequencies, Field(discriminator="kind")] = (
         Field(default_factory=AxialFrequencies)
     )
+
+    def build(self) -> PosEncoding:
+        """Build a continuous-coordinate encoding with the selected frequencies."""
+        return self.frequencies._build_encoding(self)
 
     @model_validator(mode="after")
     def _check(self) -> RoPENDConfig:
@@ -192,6 +223,12 @@ class RoPENDConfig(BaseModel):
 class NoPosEncodingConfig(BaseModel):
     kind: Literal["none"] = "none"
 
+    def build(self) -> PosEncoding:
+        """Build the identity positional encoding."""
+        from stackformers.positional.none import NoPosEncoding
+
+        return NoPosEncoding(self)
+
 
 class LearnedPosEncodingConfig(BaseModel):
     """Config for learned absolute position embeddings (Vaswani et al., 2017)."""
@@ -199,6 +236,12 @@ class LearnedPosEncodingConfig(BaseModel):
     kind: Literal["learned"] = "learned"
     dim_head: int = Field(gt=0)
     max_seq_len: int = Field(gt=0)
+
+    def build(self) -> PosEncoding:
+        """Build a learned absolute positional encoding."""
+        from stackformers.positional.learned import LearnedPosEncoding
+
+        return LearnedPosEncoding(self)
 
 
 PosEncodingConfig = Annotated[
