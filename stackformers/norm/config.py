@@ -38,4 +38,7 @@ class DynamicErfConfig(BaseModel):
     init_shift: float = 0.0
 
 
-NormConfig = Annotated[RMSNormConfig | LayerNormConfig | DynamicTanhConfig | DynamicErfConfig, Field(discriminator="kind")]
+NormConfig = Annotated[
+    RMSNormConfig | LayerNormConfig | DynamicTanhConfig | DynamicErfConfig,
+    Field(discriminator="kind"),
+]
