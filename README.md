@@ -125,6 +125,7 @@ See [compatibility evidence](docs/compatibility.md) and
 - [Examples and expected behavior](examples/README.md)
 - [Research reproducibility and citation](docs/research.md)
 - [API, layouts, configuration, and migration](docs/api-guide.md)
+- [Architecture and execution paths](docs/architecture.md)
 - [Deployment and inference](docs/inference.md)
 - [Release history](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
@@ -132,14 +133,8 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Development
 
-```bash
-git clone https://github.com/Red-Eyed/stackformers.git
-cd stackformers
-just sync
-just check
-```
-
-The [Justfile](Justfile) owns formatting, linting, type-checking, tests, and builds.
+See the [contributor runbook](CONTRIBUTING.md#development) for setup, focused tests, and the full
+local check. Start with [repository guidance](AGENTS.md) when changing the library.
 
 ## Citation and license
 
