@@ -8,11 +8,11 @@ path works on every allowed version. The development environment may be substant
 
 | Capability | Evidence in this repository | Limit |
 | --- | --- | --- |
-| CPU eager examples | `tests/test_examples.py` and the runnable examples | Synthetic inputs; no task-accuracy result |
-| Padded/packed numerical agreement | Layout parity example and attention tests | Numerical tolerance depends on dtype/backend |
-| Device/dtype coverage | `device_dtype` fixture in `tests/conftest.py` | CUDA cases are collected only when CUDA is available |
-| Compilation and export | Compile/export cases under `tests/` | Support applies to the exercised model and input paths |
-| Cached ONNX Runtime decoding | Export example and inference tests | Read the strategy-specific opset and runtime contracts |
+| CPU eager examples | [Example tests](../tests/test_examples.py) and [runnable programs](../examples/README.md) | Synthetic inputs and integration checks |
+| Padded/packed agreement | [Layout parity example](../examples/padded_and_packed.py) and [attention kernel tests](../tests/attention/test_kernels.py) | Numerical tolerance depends on dtype and backend |
+| Device and dtype coverage | [Shared device fixture](../tests/conftest.py) | CUDA cases are collected when CUDA is available |
+| Compilation and export | [Sequence](../tests/test_sequence.py) and [attention export](../tests/attention/test_sdpa_export.py) tests | Coverage applies to exercised paths and shapes |
+| Cached ONNX Runtime decoding | [Growing-cache integration](../tests/test_encoder_decoder_example.py) and [fixed-capacity tests](../tests/test_preallocated_decoder.py) | Opset and provider depend on the cache strategy |
 
 Run `just check` to evaluate the available local environment. Passing CPU checks does not
 establish CUDA support. The [CI workflow](../.github/workflows/check.yml) configures
@@ -27,8 +27,9 @@ use a padded fallback. PyTorch's experimental variable-length attention is attem
 eligible CUDA fp16/bf16 inputs; import availability, attention bias, and kernel failures can
 cause fallback. CPU and float32 packed execution use the fallback path.
 
-There are no published performance results in this repository. Measure representative
-length distributions and include conversion costs where your application pays them.
+Use [the measurement protocol](research.md#measure-execution) for performance claims.
+The layout diagrams count tokens and candidate score pairs. Runtime numbers require a
+measured workload and a recorded backend.
 
 ## Export boundaries
 

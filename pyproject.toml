@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stackformers"
-version = "5.2.0"
+dynamic = ["version"]
 description = "Composable PyTorch transformers for vision, spatial, and sequence research"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -50,4 +50,11 @@ dev = [
     "onnx>=1.22.0",
     "onnxruntime>=1.29.0",
     "onnxscript>=0.7.1",
+    "loky>=3.7.0",
 ]
+
+[tool.hatch.version]
+path = "stackformers/_version.py"
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "stackformers/_version.py" }]

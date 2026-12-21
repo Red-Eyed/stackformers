@@ -5,21 +5,24 @@
 Typed, composable, SOLID transformer library for PyTorch.
 Behavior comes from injected dependencies, not constructor flags.
 
+## Start here
+
+Read the [architecture overview](docs/architecture.md) for contracts that span modules and the
+[contributor runbook](CONTRIBUTING.md#development) for setup and verification. Before editing,
+read the relevant scoped guidance and the mirrored tests.
+
+| Task | Start with | Focused check |
+| --- | --- | --- |
+| Change attention masks, kernels, or fallback | [Attention guidance](stackformers/attention/AGENTS.md) | `just test tests/attention/` |
+| Add or change a configurable component | Owning module README and factory, for example [feed-forward](stackformers/feedforward/README.md) | `just test tests/feedforward/ tests/test_public_api.py` for a feed-forward change |
+| Change sequence tensor contracts | [Tensor batch guide](docs/api-guide.md#tensor-batches-and-conversions) and [sequence records](stackformers/sequence.py) | `just test tests/test_sequence.py` |
+| Change cached decoding or its export | [Inference contracts](docs/inference.md) and [decoder adapters](docs/architecture.md#decoder-and-export-paths) | `just test tests/test_decoder_cache.py tests/test_encoder_decoder_example.py` for growing caches |
+
 ## Repository commands
 
-Read `Justfile` before running setup, build, formatting, linting, type-checking, testing, or
-cleanup commands. Prefer its existing recipes so local and automated workflows use the same
-tool arguments and defaults.
-
-Always use `uv` for Python commands.
-
-```bash
-just fmt          # ruff format
-just lint         # ruff check
-just types        # pyrefly
-just test         # pytest
-just check        # formatting check, lint, types, and tests
-```
+Read the [Justfile](Justfile) before running setup, build, formatting, linting, type-checking,
+testing, or cleanup commands. Prefer its existing recipes so local and automated workflows use
+the same tool arguments and defaults. Always use `uv` for Python commands.
 
 ## Design rules
 
@@ -76,8 +79,8 @@ their original causes; unexpected programming failures may propagate.
 
 ## File organization
 
-- All library code lives directly under `stackformers/`. Breaking changes go in a new
-  top-level package.
+- All library code lives under `stackformers/`. See [Public compatibility](#public-compatibility)
+  for the rule on breaking changes.
 - Keep configs next to the classes they configure, e.g. `attention/config.py` and
   `feedforward/config.py`.
 - Keep cross-cutting configs (`LayerConfig`, `EncoderConfig`, `DecoderConfig`) in `config.py`.
@@ -132,10 +135,23 @@ Do not repeat information obvious from the source, such as file tables or copied
 Use the local `x-transformers/` checkout, when available, for math and implementation details
 only. Do not copy its architecture.
 
+## Public compatibility
+
+- Preserve supported public contracts in routine changes on every branch. Check the affected
+  imports, call signatures, documented tensor and error behavior, serialized configs, and
+  supported checkpoint formats. Apply the same default on release-candidate branches.
+- Obtain explicit approval and agree on a migration plan before making a breaking public
+  change. Breaking changes go in a new top-level package. Document the migration and follow
+  the major-version rule below.
+- Use [public API tests](tests/test_public_api.py) for import contracts and the owning module's
+  tests for behavior and serialization. The [legacy attention test](tests/attention/test_legacy_api.py)
+  exercises historical calls, checkpoint loading, outputs, and gradients together.
+
 ## Versioning
 
-Maintain the version in `pyproject.toml` under `[project].version`, synchronize it with
-`uv.lock`, and expose it at runtime through `stackformers.__version__`.
+Maintain the release version in [stackformers/_version.py](stackformers/_version.py).
+Hatch reads it into the distribution metadata, and `stackformers.__version__` reads
+that metadata at runtime. Version-only bumps leave `uv.lock` unchanged.
 
 Use Semantic Versioning:
 

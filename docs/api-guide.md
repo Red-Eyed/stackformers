@@ -303,17 +303,7 @@ On CUDA with fp16/bf16 the packed path uses `torch.nn.attention.varlen.varlen_at
 
 ## Development
 
-```bash
-git clone https://github.com/Red-Eyed/stackformers.git
-cd stackformers
-uv sync --group dev
-
-just fmt      # format
-just lint     # lint
-just types    # type-check
-just test     # test
-just check    # full CI gate
-```
+See the [contributor runbook](../CONTRIBUTING.md#development) for setup and verification commands.
 
 The quality gate checks the library, tests, and examples against Python 3.11. Ruff enforces
 annotations, common bug patterns, typing imports, and qualified, current suppressions.

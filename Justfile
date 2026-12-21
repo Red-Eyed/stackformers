@@ -24,4 +24,11 @@ types:
 test *args:
     uv run pytest -q "$@"
 
-check: (fmt "--check") lint types test
+test-fast *args:
+    @just test -m "not slow" "$@"
+
+_check-static: (fmt "--check") lint types
+
+check: _check-static test
+
+check-fast: _check-static test-fast
