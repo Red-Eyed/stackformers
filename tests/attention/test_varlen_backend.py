@@ -286,3 +286,24 @@ def test_loader_normalizes_vendor_response(
     else:
         assert isinstance(outcome, Err)
         assert outcome.error == vb.VarlenFallback(vb.FallbackKind.INVALID_RETURN, "tuple")
+
+
+def test_loader_requests_native_gqa(
+    packed: Packed, force_eligible: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vendor = pytest.importorskip("torch.nn.attention.varlen")
+    q, k, v, seq = packed
+    k = k[:, :1, :]
+    v = v[:, :1, :]
+
+    def kernel(**kwargs: object) -> torch.Tensor:
+        assert kwargs["enable_gqa"] is True
+        assert kwargs["query"] is q
+        assert kwargs["key"] is k
+        assert kwargs["value"] is v
+        return q
+
+    monkeypatch.setattr(vendor, "varlen_attn", kernel)
+    outcome = vb.attempt_varlen_attn(q, k, v, seq, seq, False, None, None, kernel=vb._load())
+    assert isinstance(outcome, Ok)
+    assert outcome.value is q

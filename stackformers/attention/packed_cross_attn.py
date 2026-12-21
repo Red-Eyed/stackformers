@@ -15,6 +15,7 @@ from stackformers._projection_packing import load_packed_state, load_unpacked_st
 from stackformers._result import unwrap_or_raise
 from stackformers.attention.config import CrossAttentionConfig, PackedCrossAttentionConfig
 from stackformers.attention.cross_attn import CrossAttention
+from stackformers.attention.gqa import supports_compact_kv
 from stackformers.attention.layout import matching_layouts
 from stackformers.attention.masking import CrossAttentionMask, validate_cross_mask
 from stackformers.attention.ops import (
@@ -140,7 +141,7 @@ class PackedCrossAttention(nn.Module):
         q = self.q_norm(rearrange(self.to_q(x), "nt (h d) -> nt h d", h=h))
         k = self.k_norm(rearrange(projected_k, "nt (h d) -> nt h d", h=kv_h))
         v = rearrange(projected_v, "nt (h d) -> nt h d", h=kv_h)
-        if groups > 1:
+        if groups > 1 and not supports_compact_kv(self.pos_encoding):
             k = repeat(k, "nt h d -> nt (h g) d", g=groups)
             v = repeat(v, "nt h d -> nt (h g) d", g=groups)
         q, k = self.pos_encoding.forward_packed(

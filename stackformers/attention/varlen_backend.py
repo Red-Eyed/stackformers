@@ -87,7 +87,42 @@ def _load() -> Result[_VarlenKernel, ImportError]:
         from torch.nn.attention.varlen import varlen_attn
     except ImportError as exc:
         return Err(exc)
-    return Ok(_checked_kernel(varlen_attn))
+    def invoke(
+        *,
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        cu_seq_q: Tensor,
+        cu_seq_k: Tensor,
+        max_q: int,
+        max_k: int,
+        window_size: tuple[int, int],
+    ) -> object:
+        """Only pass the newer keyword when compact KV heads require it."""
+        if query.shape[1] != key.shape[1]:
+            return varlen_attn(
+                query=query,
+                key=key,
+                value=value,
+                cu_seq_q=cu_seq_q,
+                cu_seq_k=cu_seq_k,
+                max_q=max_q,
+                max_k=max_k,
+                window_size=window_size,
+                enable_gqa=True,
+            )
+        return varlen_attn(
+            query=query,
+            key=key,
+            value=value,
+            cu_seq_q=cu_seq_q,
+            cu_seq_k=cu_seq_k,
+            max_q=max_q,
+            max_k=max_k,
+            window_size=window_size,
+        )
+
+    return Ok(_checked_kernel(invoke))
 
 
 _kernel = _load()
