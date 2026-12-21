@@ -6,6 +6,6 @@ Normalisation layers behind the `Norm` protocol: `(x: b n d) → b n d`.
 
 ## Adding a new norm
 
-1. Add a config class with a `kind: Literal[...]` discriminator to `config.py` and include it in the `NormConfig` union.
-2. Implement the class satisfying `Norm` structurally — do not import the protocol.
-3. Add a `case` branch in `factory.py::build_norm`.
+Implement the `Norm` protocol structurally. Add a config with a `kind` discriminator and a
+`build()` method that constructs the module, then include the config in `NormConfig`.
+`build_norm(config)` delegates to that method.

@@ -2,26 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, assert_never
-
-from stackformers.attention.bias import NoAttnBias
-from stackformers.attention.config import (
-    AttnBiasConfig,
-    CrossAttentionConfig,
-    DistanceBiasConfig,
-    NoAttnBiasConfig,
-    PackedCrossAttentionConfig,
-    PackedSelfAttentionConfig,
-    SelfAttentionConfig,
-)
-from stackformers.attention.cross_attn import CrossAttention
-from stackformers.attention.distance_bias import RelativeDistanceBias
-from stackformers.attention.packed_cross_attn import PackedCrossAttention
-from stackformers.attention.packed_self_attn import PackedSelfAttention
-from stackformers.attention.self_attn import SelfAttention
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from stackformers.attention.config import (
+        AttnBiasConfig,
         CrossAttentionVariantConfig,
         SelfAttentionVariantConfig,
     )
@@ -30,13 +15,8 @@ if TYPE_CHECKING:
 
 
 def build_attn_bias(config: AttnBiasConfig) -> AttnBias:
-    match config:
-        case NoAttnBiasConfig():
-            return NoAttnBias()
-        case DistanceBiasConfig():
-            return RelativeDistanceBias(config)
-        case _:
-            assert_never(config)
+    """Build the attention bias described by the config."""
+    return config.build()
 
 
 def build_self_attn(
@@ -45,21 +25,9 @@ def build_self_attn(
     attn_bias: AttnBias | None = None,
 ) -> SelfAttn:
     """Construct the configured QKV layout directly, without an intermediate conversion."""
-    match config:
-        case PackedSelfAttentionConfig():
-            return PackedSelfAttention(config, pos_encoding, attn_bias)
-        case SelfAttentionConfig():
-            return SelfAttention(config, pos_encoding, attn_bias)
-        case _:
-            assert_never(config)
+    return config.build(pos_encoding, attn_bias)
 
 
 def build_cross_attn(config: CrossAttentionVariantConfig, pos_encoding: PosEncoding) -> CrossAttn:
     """Construct the configured context KV layout directly."""
-    match config:
-        case PackedCrossAttentionConfig():
-            return PackedCrossAttention(config, pos_encoding)
-        case CrossAttentionConfig():
-            return CrossAttention(config, pos_encoding)
-        case _:
-            assert_never(config)
+    return config.build(pos_encoding)

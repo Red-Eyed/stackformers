@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -18,6 +18,10 @@ from pydantic import (
 from stackformers._result import unwrap_or_raise
 from stackformers.alignment import AlignmentConfig
 from stackformers.result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from stackformers.attention.protocols import AttnBias, CrossAttn, SelfAttn
+    from stackformers.positional.protocols import PosEncoding
 
 _ALIGN = 64  # tensor-core alignment for FP16/BF16
 
@@ -136,11 +140,23 @@ class SelfAttentionConfig(_SelfAttentionConfigBase):
 
     kind: Literal["self_attention"] = "self_attention"
 
+    def build(self, pos_encoding: PosEncoding, attn_bias: AttnBias | None = None) -> SelfAttn:
+        """Build self-attention with separate projections."""
+        from stackformers.attention.self_attn import SelfAttention
+
+        return SelfAttention(self, pos_encoding, attn_bias)
+
 
 class PackedSelfAttentionConfig(_SelfAttentionConfigBase):
     """Self-attention with one QKV projection, including unequal GQA/MQA widths."""
 
     kind: Literal["packed_self_attention"] = "packed_self_attention"
+
+    def build(self, pos_encoding: PosEncoding, attn_bias: AttnBias | None = None) -> SelfAttn:
+        """Build self-attention with a packed QKV projection."""
+        from stackformers.attention.packed_self_attn import PackedSelfAttention
+
+        return PackedSelfAttention(self, pos_encoding, attn_bias)
 
 
 def _legacy_self_attention_kind(
@@ -165,6 +181,12 @@ class NoAttnBiasConfig(BaseModel):
     """No attention bias — leaves varlen_attn available on the packed path."""
 
     kind: Literal["none"] = "none"
+
+    def build(self) -> AttnBias:
+        """Build the null attention bias."""
+        from stackformers.attention.bias import NoAttnBias
+
+        return NoAttnBias()
 
 
 class DistanceBiasConfig(BaseModel):
@@ -195,6 +217,12 @@ class DistanceBiasConfig(BaseModel):
             " intermediate, which dominates activation memory at large node counts."
         ),
     )
+
+    def build(self) -> AttnBias:
+        """Build the learned relative distance bias."""
+        from stackformers.attention.distance_bias import RelativeDistanceBias
+
+        return RelativeDistanceBias(self)
 
 
 AttnBiasConfig = Annotated[
@@ -273,11 +301,23 @@ class CrossAttentionConfig(_CrossAttentionConfigBase):
 
     kind: Literal["cross_attention"] = "cross_attention"
 
+    def build(self, pos_encoding: PosEncoding) -> CrossAttn:
+        """Build cross-attention with separate projections."""
+        from stackformers.attention.cross_attn import CrossAttention
+
+        return CrossAttention(self, pos_encoding)
+
 
 class PackedCrossAttentionConfig(_CrossAttentionConfigBase):
     """Cross-attention with a separate query projection and one context KV projection."""
 
     kind: Literal["packed_cross_attention"] = "packed_cross_attention"
+
+    def build(self, pos_encoding: PosEncoding) -> CrossAttn:
+        """Build cross-attention with a packed context KV projection."""
+        from stackformers.attention.packed_cross_attn import PackedCrossAttention
+
+        return PackedCrossAttention(self, pos_encoding)
 
 
 def _legacy_cross_attention_kind(

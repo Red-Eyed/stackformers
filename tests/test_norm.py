@@ -13,7 +13,7 @@ DIM = 32
 @pytest.fixture
 def rms_norm(device_dtype: tuple[torch.device, torch.dtype]) -> nn.RMSNorm:
     device, dtype = device_dtype
-    norm = build_norm(RMSNormConfig(dim=DIM))
+    norm = RMSNormConfig(dim=DIM).build()
     assert isinstance(norm, nn.RMSNorm)
     return norm.to(device=device, dtype=dtype)
 

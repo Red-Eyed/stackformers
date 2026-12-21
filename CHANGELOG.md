@@ -22,6 +22,9 @@ MINOR for backwards-compatible features, PATCH for bug fixes and internal change
 - Set `r_min` and `r_max` in `RoPENDConfig` as shared scalars or per-axis tuples. Tuple entries
   follow `abs_positions` order, and scalar values broadcast across the axes.
   [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+- Build attention, attention bias, feed-forward, normalization, and positional modules directly
+  with `config.build()`. Existing factory functions still support the same configurations and
+  collaborators. [#16](https://github.com/Red-Eyed/stackformers/pull/16)
 
 ## [5.1.1]
 

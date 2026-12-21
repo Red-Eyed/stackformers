@@ -3,15 +3,15 @@
 ## Composition
 
 Users either assemble an encoder or decoder from injected modules or build a preset from a
-Pydantic config. Presets translate configuration into modules through the owning factories.
-Factories dispatch on concrete config variants or delegate construction to the config, as
-`build_ff` does. The assembled layers call structural protocols for attention, feed-forward
-computation, and normalization. This lets a component change within its own execution and
-configuration boundaries while presets keep the same wiring.
+Pydantic config. Pydantic selects concrete config variants when reading JSON. Each variant
+builds its module, and the preset supplies any collaborators through the owning factory.
+The assembled layers call structural protocols for attention, feed-forward computation, and
+normalization. This lets a component change within its own execution and configuration
+boundaries while presets keep the same wiring.
 
 To add a configurable variant, follow the owning module's README. A feed-forward change, for
-example, starts at the implementation, the discriminated config and builder, then continues to
-the preset tests that construct and serialize that config. Import contracts are exercised at the
+example, starts at the implementation and its discriminated config, then continues to the
+preset tests that construct and serialize that config. Import contracts are exercised at the
 package root. [Preset composition](../stackformers/presets/README.md) ·
 [Feed-forward variants](../stackformers/feedforward/README.md) ·
 [Public API tests](../tests/test_public_api.py)
