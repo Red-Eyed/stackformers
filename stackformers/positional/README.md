@@ -54,6 +54,38 @@ physical scale, so tuple bounds must resolve to the same range on both axes. Que
 and key tensors must both use the configured head count. Instantiate one encoding
 per layer to learn independent frequencies across layers.
 
+### Equations and verification
+
+Min, Wang, and Zhao introduce the polar frequency in Equation 10 and the position
+phase in Equation 11. Section 5.2 and Appendix F define the unitary DFT over the
+rotary pairs within each head. [Compass-RoPE, ICML 2026](https://proceedings.mlr.press/v306/min26f.html) ·
+[Paper PDF, Section 5](https://raw.githubusercontent.com/mlresearch/v306/main/assets/min26f/min26f.pdf#page=5) ·
+[Appendix F](https://raw.githubusercontent.com/mlresearch/v306/main/assets/min26f/min26f.pdf#page=16)
+
+For each head, form $z_m=\rho_m e^{i\phi_m}$ and compute $\widetilde{z}=Fz$, with
+$F_{uv}=e^{-2\pi iuv/M}/\sqrt{M}$ for $M$ rotary pairs. Writing $F=C+iS$ and
+$z=x+iy$ gives the two real outputs $Cx-Sy$ and $Sx+Cy$. The implementation uses
+these real operations to export the DFT with standard tensor operators.
+
+For a position $p=(p_x,p_y)$ and a mixed frequency $\widetilde{z}=a+ib$, the dot
+product gives the phase in Equation 11.
+
+$$
+\theta(p)=p_x a+p_y b=\|p\|\,|\widetilde{z}|\cos(\arg p-\arg\widetilde{z}).
+$$
+
+Then $R(\theta(p_q))^\top R(\theta(p_k))=R(\theta(p_k-p_q))$, so a shared origin shift
+cancels in attention scores by the same rotation identity used in
+[RoFormer by Su et al.](https://arxiv.org/abs/2104.09864). The implementation uses the supplied Cartesian
+positions and the unperturbed radius in this identity. Algorithm 1 centers patch
+grid coordinates and adds a small radial epsilon for polar conversion.
+
+The [Compass tests](../../tests/positional/test_compass_rope.py) use
+`torch.fft.fft(norm="ortho")`, the polar cosine formula, and complex rotations as
+an independent reference. They check signed radii, packed and padded outputs,
+and recover the full relative-position score matrix directly from key minus query
+coordinates. They also check gradients and checkpoint loading.
+
 ## Adding a new encoding
 
 Add a discriminated config variant for the relevant choice and dispatch it in

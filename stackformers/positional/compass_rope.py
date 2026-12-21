@@ -1,4 +1,8 @@
-"""Learnable two-coordinate rotary embeddings with intra-head DFT mixing."""
+"""Learnable two-coordinate rotary embeddings with intra-head DFT mixing.
+
+See Min, Wang, and Zhao (ICML 2026), Sections 5.1–5.2 and Appendix F.
+https://proceedings.mlr.press/v306/min26f.html
+"""
 
 from __future__ import annotations
 
