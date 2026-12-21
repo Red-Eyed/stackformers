@@ -71,10 +71,12 @@ def test_encoder_layout_parity(
     encoder: AttentionResidualEncoder, device_dtype: tuple[torch.device, torch.dtype]
 ) -> None:
     device, dtype = device_dtype
-    input = PaddedTensor.from_list([
-        torch.randn(5, DIM, device=device, dtype=dtype),
-        torch.randn(3, DIM, device=device, dtype=dtype),
-    ])
+    input = PaddedTensor.from_list(
+        [
+            torch.randn(5, DIM, device=device, dtype=dtype),
+            torch.randn(3, DIM, device=device, dtype=dtype),
+        ]
+    )
     assert isinstance(input.mask, torch.Tensor)
     padded = encoder(input)
     packed = encoder(input.to_packed())
