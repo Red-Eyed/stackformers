@@ -21,4 +21,21 @@ class LayerNormConfig(BaseModel):
     eps: float = 1e-5
 
 
-NormConfig = Annotated[RMSNormConfig | LayerNormConfig, Field(discriminator="kind")]
+class DynamicTanhConfig(BaseModel):
+    """Elementwise alternative to normalization (CVPR 2025)."""
+
+    kind: Literal["dynamic_tanh"] = "dynamic_tanh"
+    dim: int = Field(gt=0)
+    init_alpha: float = Field(default=0.5, gt=0.0)
+
+
+class DynamicErfConfig(BaseModel):
+    """Shifted error-function alternative to normalization (CVPR 2026)."""
+
+    kind: Literal["dynamic_erf"] = "dynamic_erf"
+    dim: int = Field(gt=0)
+    init_alpha: float = Field(default=0.5, gt=0.0)
+    init_shift: float = 0.0
+
+
+NormConfig = Annotated[RMSNormConfig | LayerNormConfig | DynamicTanhConfig | DynamicErfConfig, Field(discriminator="kind")]

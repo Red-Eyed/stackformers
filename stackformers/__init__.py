@@ -101,7 +101,15 @@ from stackformers.mlm.head_cosine import CosineHead
 from stackformers.mlm.masking import RandomMasking
 from stackformers.mlm.protocols import EncoderLike, MaskingStrategy, ReconstructionHead
 from stackformers.mlm.wrapper import MLMOutput, MLMWrapper
-from stackformers.norm.config import LayerNormConfig, NormPlacement, RMSNormConfig
+from stackformers.norm import (
+    DynamicErf,
+    DynamicErfConfig,
+    DynamicTanh,
+    DynamicTanhConfig,
+    LayerNormConfig,
+    NormPlacement,
+    RMSNormConfig,
+)
 from stackformers.norm.factory import NormConfig, build_norm
 from stackformers.norm.protocols import Norm
 from stackformers.packing import to_packed, to_unpacked
@@ -246,6 +254,10 @@ __all__ = [
     "DecoderConfig",
     "NormPlacement",
     # configs — norm
+    "DynamicErf",
+    "DynamicErfConfig",
+    "DynamicTanh",
+    "DynamicTanhConfig",
     "RMSNormConfig",
     "LayerNormConfig",
     "NormConfig",
