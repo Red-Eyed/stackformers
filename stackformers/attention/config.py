@@ -296,3 +296,26 @@ CrossAttentionVariantConfig = Annotated[
     Field(discriminator="kind"),
     BeforeValidator(_legacy_cross_attention_kind),
 ]
+
+
+class HeadwiseGateConfig(BaseModel):
+    """One sigmoid gate per attention head, projected from the query state."""
+
+    kind: Literal["headwise"] = "headwise"
+    dim: int = Field(gt=0)
+    heads: int = Field(gt=0)
+
+
+class ChannelwiseGateConfig(BaseModel):
+    """One sigmoid gate per projected attention output channel."""
+
+    kind: Literal["channelwise"] = "channelwise"
+    dim: int = Field(gt=0)
+    heads: int = Field(gt=0)
+    dim_head: int = Field(gt=0)
+
+
+OutputGateConfig = Annotated[
+    HeadwiseGateConfig | ChannelwiseGateConfig,
+    Field(discriminator="kind"),
+]

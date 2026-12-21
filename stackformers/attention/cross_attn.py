@@ -52,6 +52,10 @@ class CrossAttention(nn.Module):
         self.k_norm: nn.Module = nn.RMSNorm(dh) if config.qk_norm else nn.Identity()
         nn.init.normal_(self.to_out.weight, std=0.02)
 
+    def _project_output(self, query: Tensor, output: Tensor) -> Tensor:
+        """Project merged attention heads; subclasses can modulate them first."""
+        return self.dropout(self.to_out(output))
+
     def _forward_padded(
         self,
         x_input: PaddedTensor,
@@ -85,7 +89,7 @@ class CrossAttention(nn.Module):
             bias=None,
             allowed_pairs=allowed,
         )
-        projected: Tensor = self.dropout(self.to_out(rearrange(out, "b h n d -> b n (h d)")))
+        projected = self._project_output(x, rearrange(out, "b h n d -> b n (h d)"))
         return mask_query_output(projected, x_input)
 
     def _forward_packed(
@@ -121,7 +125,7 @@ class CrossAttention(nn.Module):
             bias=None,
             allowed_pairs=allowed,
         )
-        projected: Tensor = self.dropout(self.to_out(rearrange(out, "nt h d -> nt (h d)")))
+        projected = self._project_output(x, rearrange(out, "nt h d -> nt (h d)"))
         return projected
 
     @overload
