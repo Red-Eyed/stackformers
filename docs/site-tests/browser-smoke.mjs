@@ -1,88 +1,142 @@
-// Exercise the published static assets under a GitHub Pages project subpath.
-// The runner image provides Google Chrome; no browser package is downloaded.
-import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { readdir, readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { extname, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
 
-const run = promisify(execFile);
-const base = "/stackformers/";
-const assets = new Map([
-  ["index.html", "text/html"],
-  ["styles.css", "text/css"],
-  ["app.js", "text/javascript"],
-  ["math.js", "text/javascript"],
-]);
-const assertions = `<script type="module">
-  import "./app.js";
-  const read = id => document.getElementById(id).textContent.trim();
-  const set = (id, value) => {
-    const element = document.getElementById(id);
-    element.value = value;
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  const check = (condition, message) => {
-    if (!condition) throw new Error(message);
-  };
-  try {
-    check(read("pack-slots") === "25 / 36", "initial packed metrics");
-    set("len-a", 8);
-    check(read("pack-slots") === "21 / 24", "packing slider");
-    set("rope-x", 0);
-    set("rope-y", 0);
-    check(read("axial-score") === "1.000" && read("directional-score") === "1.000", "RoPE sliders");
-    set("query-heads", 12);
-    set("kv-heads", 3);
-    check(read("queries-per-head") === "4", "GQA selection");
-    document.querySelector('[data-demo="gqa"] [data-reset]').click();
-    check(read("queries-per-head") === "4" && document.getElementById("query-heads").value === "8", "GQA reset");
-    set("vector-shift", 0);
-    check(read("raw-vector") === "[-2.00, -1.00, 1.00, 2.00]", "normalization slider");
-    set("norm-alpha", 1);
-    check(document.getElementById("norm-curve").getContext("2d").getImageData(100, 100, 1, 1).data[3] === 255, "norm canvas");
-    set("sink-logit", 2);
-    check(read("sink-value") === "50.0%", "sink control");
-    set("gate-logit", 0);
-    check(read("gate-value") === "50.0%", "gate control");
-    set("depth-b", 0);
-    set("depth-c", 0);
-    check(read("depth-result") === "0.500", "depth control");
-    document.body.dataset.smoke = "pass";
-  } catch (error) {
-    document.body.dataset.smoke = error.message;
-  }
-</script>`;
+const base = '/stackformers/'
+const dist = fileURLToPath(new URL('../.vitepress/dist/', import.meta.url))
+const mimeTypes = {
+  '.html': 'text/html',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+}
 
 const server = createServer(async (request, response) => {
-  const name = request.url === base ? "index.html" : request.url.slice(base.length);
-  if (!request.url.startsWith(base) || !assets.has(name)) {
-    response.writeHead(404).end();
-    return;
+  const { pathname } = new URL(request.url, 'http://localhost')
+  if (!pathname.startsWith(base)) return response.writeHead(404).end()
+  const suffix = pathname.endsWith('/') ? 'index.html' : ''
+  const file = resolve(dist, pathname.slice(base.length) + suffix)
+  if (relative(dist, file).startsWith('..')) return response.writeHead(404).end()
+  try {
+    const content = await readFile(file)
+    response.writeHead(200, { 'Content-Type': mimeTypes[extname(file)] ?? 'application/octet-stream' })
+    response.end(content)
+  } catch (error) {
+    response.writeHead(error.code === 'ENOENT' ? 404 : 500).end()
   }
-  let contents = await readFile(new URL("../site/" + name, import.meta.url), "utf8");
-  if (name === "index.html") contents = contents.replace("</body>", assertions + "</body>");
-  response.writeHead(200, { "Content-Type": assets.get(name) + "; charset=utf-8" });
-  response.end(contents);
-});
+})
 
-const profile = await mkdtemp(join(tmpdir(), "stackformers-docs-"));
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const site = new URL(base, 'http://127.0.0.1:' + server.address().port)
+let browser
+
 try {
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  const { stdout } = await run(process.env.CHROME_BIN || "google-chrome", [
-    "--headless", "--no-sandbox", "--disable-gpu",
-    "--no-first-run", "--no-default-browser-check",
-    "--user-data-dir=" + profile, "--window-size=390,900",
-    "--virtual-time-budget=10000", "--dump-dom",
-    "http://127.0.0.1:" + port + base,
-  ], { timeout: 45_000, maxBuffer: 2 * 1024 * 1024 });
-  const result = stdout.match(/<body[^>]*data-smoke="([^"]+)"/)?.[1];
-  assert.equal(result, "pass", "browser smoke result: " + result);
-  console.log("Browser smoke checks passed.");
+  browser = await chromium.launch(process.env.CHROME_BIN
+    ? { executablePath: process.env.CHROME_BIN }
+    : { channel: 'chrome' })
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('response', response => {
+    if (response.url().startsWith(site.href) && response.status() >= 400) {
+      errors.push(response.status() + ' ' + response.url())
+    }
+  })
+  const visit = async (path = '') => {
+    const response = await page.goto(new URL(path, site).href)
+    assert.ok(response?.ok(), 'Page must load: ' + path)
+  }
+  const summary = () => page.locator('.demo-summary').first().innerText()
+  const slider = name => page.getByRole('slider', { name, exact: true })
+
+  await visit()
+  await page.getByRole('link', { name: 'Browse concepts' }).click()
+  await page.getByRole('heading', { name: 'Visual concept guide' }).waitFor()
+
+  const pages = (await readdir(dist + 'concepts')).filter(name => name.endsWith('.html') && name !== 'index.html')
+  assert.ok(pages.length > 0, 'The build must contain concept pages')
+  for (const file of pages) {
+    await visit('concepts/' + file)
+    await page.locator('main h1').waitFor()
+    assert.ok(await page.locator('main .demo').count(), 'Missing visualization on ' + file)
+  }
+
+  await page.setViewportSize({ width: 390, height: 900 })
+  await visit('concepts/sequence-packing.html')
+  assert.match(await summary(), /6 of 9 slots/)
+  await slider('Sequence B').press('ArrowRight')
+  assert.match(await summary(), /7 of 9 slots/)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  assert.match(await summary(), /6 of 9 slots/)
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  assert.ok(fits, 'The packing page fits a narrow viewport')
+
+  await visit('concepts/attention-masks.html')
+  assert.match(await summary(), /15 visible pairs/)
+  await page.getByLabel('Visibility').selectOption('bidirectional')
+  assert.match(await summary(), /25 visible pairs/)
+
+  await visit('concepts/grouped-query-attention.html')
+  await page.getByLabel('Query heads').selectOption('12')
+  await page.getByLabel('K/V heads').selectOption('3')
+  assert.match(await summary(), /4 queries per K\/V head.*3 of 12/)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  assert.match(await summary(), /2 of 8/)
+
+  await visit('concepts/directional-rope.html')
+  await slider('Δx').press('Home')
+  await slider('Δx').press('ArrowRight')
+  assert.match(await summary(), /at \(-2, 1\)/)
+
+  await visit('concepts/normalization.html')
+  await slider('Shared offset').press('ArrowRight')
+  assert.match(await page.getByRole('row', { name: 'Input' }).first().innerText(), /-1.50/)
+
+  await visit('concepts/dyt-derf.html')
+  const alpha = await page.locator('canvas').evaluate(canvas => canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3])
+  assert.equal(alpha, 255)
+  await slider('Scale α').press('ArrowRight')
+  assert.match(await summary(), /DyT\(1\) = 0.800/)
+
+  await visit('concepts/kv-cache.html')
+  await page.getByRole('button', { name: 'Decode one token' }).click()
+  assert.match(await summary(), /1 of 5 slots valid/)
+  await page.getByLabel('Cache layout').selectOption('growing')
+  assert.match(await summary(), /1 of 1 slots valid/)
+
+  await visit('concepts/spatial-pooling.html')
+  assert.match(await summary(), /Aligned 4 × 6.*Output 2 × 2/s)
+  await slider('Query columns per window').press('ArrowRight')
+  assert.match(await summary(), /Output 2 × 4/)
+
+  await visit('concepts/morton-order.html')
+  assert.match(await summary(), /0, 1, 2, 3/)
+  await page.getByRole('combobox', { name: 'Storage order' }).selectOption('row')
+  assert.match(await summary(), /0, 1, 4, 5/)
+
+  await visit('concepts/attention-sinks.html')
+  await slider('Sink logit').press('End')
+  assert.match(await summary(), /11.9%/)
+
+  await visit('concepts/output-gates.html')
+  await slider('Gate logit').press('End')
+  assert.match(await summary(), /98.2%/)
+
+  await visit('concepts/attention-residuals.html')
+  await slider('Branch 1 logit').press('Home')
+  await slider('Branch 2 logit').press('Home')
+  assert.match(await summary(), /-0.920/)
+
+  assert.deepEqual(errors, [])
+  console.log('Browser smoke passed for ' + pages.length + ' visual concept pages.')
 } finally {
-  server.close();
-  await rm(profile, { recursive: true, force: true });
+  await browser?.close()
+  server.close()
 }

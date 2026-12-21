@@ -122,7 +122,7 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Documentation
 
-- [Interactive documentation](https://red-eyed.github.io/stackformers/) — visual explanations and research previews (once Pages has been deployed).
+- [Visual concept guide](https://red-eyed.github.io/stackformers/concepts/) — illustrated operations and worked examples once the site is deployed. [Browse the source](docs/concepts/index.md).
 - [Website source and publishing instructions](docs/website.md)
 
 - [Examples and expected behavior](examples/README.md)

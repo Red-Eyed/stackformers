@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  packingStats, ropeSimilarity, axialDirections, directionalDirections,
-  headDivisors, headGroups, erf, sigmoid, depthRead, vectorNorms,
-} from "../site/math.js";
+import { packingStats } from "../concepts/math/packing.ts";
+import { ropeSimilarity, axialDirections, directionalDirections } from "../concepts/math/position.ts";
+import { headDivisors, headGroups, depthRead, visible } from "../concepts/math/attention.ts";
+import { erf, sigmoid, vectorNorms } from "../concepts/math/transforms.ts";
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, a + " != " + b);
 
@@ -35,6 +35,17 @@ test("GQA groups query heads without duplicating or skipping heads", () => {
   assert.deepEqual(headDivisors(12), [1, 2, 3, 4, 6, 12]);
   assert.deepEqual(headGroups(8, 2), [[0, 1, 2, 3], [4, 5, 6, 7]]);
   assert.throws(() => headGroups(8, 3), RangeError);
+});
+
+test("visibility intersects causal/window restrictions with key validity", () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].filter(key => visible(2, key, 4, "causal window", 1)),
+    [1, 2],
+  );
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].filter(key => visible(2, key, 3, "bidirectional", 0)),
+    [0, 1, 2],
+  );
 });
 
 test("erf approximation matches known values and odd symmetry", () => {

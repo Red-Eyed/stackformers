@@ -1,60 +1,51 @@
 # Interactive documentation
 
-The documentation website is maintained in `docs/site/`. It is a static HTML/CSS/ES
-module site, with no runtime dependencies, build, analytics, external fonts, or CDN
-requests. Existing Markdown guides and source examples remain the canonical API reference.
+The site renders the Markdown in `docs/` with VitePress. Concept pages live in
+`docs/concepts/` alongside Vue components and TypeScript math. GitHub Pages serves
+the generated static files under `/stackformers/`.
 
 ## Preview and validate
 
-From the repository root:
+From the repository root, use Node.js 24 or newer.
 
 ```bash
-uv run --no-project python -m http.server 8000 --directory docs/site
+npm --prefix docs ci
+npm --prefix docs run dev
 ```
 
-Open http://localhost:8000. The server is needed for ES module loading.
-Use the existing Justfile for Python package checks; the website has its own independent
-Node.js 24 checks:
+Open the URL printed by VitePress. To validate the production build:
 
 ```bash
-node --check docs/site/app.js
-node --test docs/site-tests/*.test.mjs
+npm --prefix docs run typecheck
+npm --prefix docs test
+npm --prefix docs run build
+npm --prefix docs run test:browser
 ```
 
-The CI workflow also exercises the sliders, reset and rendering with the Chrome already
-provided by the Ubuntu runner. To run that smoke test locally on a machine with Chrome:
+The browser smoke test uses installed Google Chrome. Set `CHROME_BIN` to a
+specific Chrome or Chromium executable. It serves the built artifact over a
+local HTTP socket with the same base path as Pages. Math tests cover the
+illustrative frontend calculations. The [compatibility guide](compatibility.md)
+links the evidence for PyTorch and ONNX behavior.
 
-```bash
-node docs/site-tests/browser-smoke.mjs
-```
+## Add or update a page
 
-Set `CHROME_BIN` to select a different Chromium executable.
+1. Add a Markdown page in `concepts/` with the smallest input that exposes the
+   behavior, the resulting tensor shapes, and a runnable example or source
+   example command.
+2. Embed a visualization near the example. Use a step diagram for a fixed data
+   flow. For an interactive view, keep state in its Vue component and extract
+   numerical functions when they warrant standalone tests.
+3. Link the page from the concept index and `.vitepress/config.ts`. Link API
+   details from the guide or source where those contracts are maintained.
 
-The math tests check synthetic demonstrations, not the PyTorch implementations.
-Run `just check` for package tests and consult the compatibility guide for the limits of
-CPU-only evidence.
+Label release-candidate and proposal pages with their source branches or PRs.
+When an operation ships, update its example against that version and move the
+page into the applicable sidebar group.
 
-## Publish on GitHub Pages
+## Publish
 
-1. Merge the documentation PR.
-2. In the repository's **Settings → Pages → Build and deployment**, select **GitHub Actions**
-   as the source, if it is not already selected.
-3. If the merge run has not deployed successfully, open **Actions → Documentation**,
-   then run the workflow from `main`.
-
-The default project site URL is https://red-eyed.github.io/stackformers/.
-The workflow validates documentation changes on PRs but only publishes the `docs/site`
-artifact from `main`. It can also be invoked manually.
-
-See [GitHub's custom workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
-This does not alter the PyPI release process.
-
-## Maintain the examples
-
-The site makes a distinction between released/stable API examples and research previews.
-When a research PR is merged and the feature is released, update its description, API
-examples, implementation limits and links in the same documentation change.
-Do not turn mathematical illustrations into claims about measured latency, accuracy or
-GPU memory use. Link performance claims to repeatable benchmarks and their environment.
-Keep simulated values and their units explicit, and update the matching numerical tests
-when changing a demonstration's equations.
+The Documentation workflow runs on docs PRs. On `main` it builds and deploys
+`docs/.vitepress/dist`. In **Settings → Pages → Build and deployment**, select
+**GitHub Actions** as the source. The workflow can also be dispatched manually
+from `main`. The project URL is [red-eyed.github.io/stackformers](https://red-eyed.github.io/stackformers/).
