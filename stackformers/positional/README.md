@@ -25,9 +25,10 @@ The `PosEncoding` protocol exposes two methods — `forward_padded` and `forward
 
 ## Adding a new encoding
 
-1. Add a config class with a `kind: Literal[...]` discriminator to `config.py` and include it in the `PosEncodingConfig` union.
-2. Implement the class satisfying `PosEncoding` (and optionally `PackedPosEncoding`) structurally.
-3. Add a `case` branch in `factory.py::build_pos_encoding`.
+Add each rotary variant to the discriminated `RoPEConfig` union and dispatch it in
+`build_rope`. `PosEncodingConfig` includes that union, and `build_pos_encoding`
+delegates rotary construction to the same factory. Both builders return modules
+that structurally implement `PosEncoding`.
 
 
 ## Directional rotary encoding
@@ -39,7 +40,11 @@ one special case; fixed non-axial directions preserve the same relative-phase id
 `UniformDirectionalRoPE2DConfig` constructs a fixed equally spaced half-circle
 direction grid at each frequency band. It reuses the coordinate-unit scale convention
 of RoPE-ND (`r_min` and `r_max`). Use explicit vectors for other dimensionalities.
-This is an exploratory baseline motivated by [Compass-RoPE](https://proceedings.mlr.press/v306/min26f.html),
-not a faithful implementation of its learned DFT parameterization. Isotropic sampling
-of directions does not guarantee rotation-invariant attention. Retraining and resolution
-generalization experiments are needed.
+
+`CompassRoPE2DConfig` selects the learnable [Compass-RoPE](https://proceedings.mlr.press/v306/min26f.html)
+variant. Each instance learns a radial scale and an angle per rotary pair and head.
+It mixes the polar frequencies using a unitary DFT within each head and projects
+the supplied Cartesian positions onto those mixed frequencies. Pass positions in
+a shared 2D coordinate frame and instantiate one module per layer to train
+independent Compass frequencies across layers. Each query and key tensor must use
+the configured number of heads.

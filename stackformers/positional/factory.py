@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, assert_never
 
+from stackformers.positional.compass_rope import CompassRotaryEmbedding2D
 from stackformers.positional.config import (
+    CompassRoPE2DConfig,
     DirectionalRoPEConfig,
     LearnedPosEncodingConfig,
     NoPosEncodingConfig,
     PosEncodingConfig,
     RoPE1DConfig,
     RoPE2DConfig,
+    RoPEConfig,
     RoPENDConfig,
     UniformDirectionalRoPE2DConfig,
 )
@@ -26,7 +29,8 @@ if TYPE_CHECKING:
     from stackformers.positional.protocols import PosEncoding
 
 
-def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
+def build_rope(config: RoPEConfig) -> PosEncoding:
+    """Construct a rotary positional encoding from the selected config variant."""
     match config:
         case RoPE1DConfig():
             return RotaryEmbedding1D(config)
@@ -38,9 +42,17 @@ def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
             return DirectionalRotaryEmbedding(config)
         case UniformDirectionalRoPE2DConfig():
             return DirectionalRotaryEmbedding(uniform_2d_frequencies(config))
+        case CompassRoPE2DConfig():
+            return CompassRotaryEmbedding2D(config)
+        case _:
+            assert_never(config)
+
+
+def build_pos_encoding(config: PosEncodingConfig) -> PosEncoding:
+    match config:
         case NoPosEncodingConfig():
             return NoPosEncoding(config)
         case LearnedPosEncodingConfig():
             return LearnedPosEncoding(config)
         case _:
-            assert_never(config)
+            return build_rope(config)

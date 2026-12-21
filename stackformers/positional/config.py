@@ -182,6 +182,15 @@ class UniformDirectionalRoPE2DConfig(BaseModel):
         return self.dim_head // (2 * self.directions)
 
 
+class CompassRoPE2DConfig(BaseModel, extra="forbid"):
+    """Learnable polar frequencies with unitary DFT mixing in each attention head."""
+
+    kind: Literal["compass_rope_2d"] = "compass_rope_2d"
+    dim_head: int = Field(gt=0, multiple_of=2)
+    heads: int = Field(gt=0)
+    base: float = Field(default=10_000.0, gt=1.0, allow_inf_nan=False)
+
+
 class NoPosEncodingConfig(BaseModel):
     kind: Literal["none"] = "none"
 
@@ -194,13 +203,16 @@ class LearnedPosEncodingConfig(BaseModel):
     max_seq_len: int = Field(gt=0)
 
 
-PosEncodingConfig = Annotated[
+RoPEConfig = Annotated[
     RoPE1DConfig
     | RoPE2DConfig
     | RoPENDConfig
     | DirectionalRoPEConfig
     | UniformDirectionalRoPE2DConfig
-    | NoPosEncodingConfig
-    | LearnedPosEncodingConfig,
+    | CompassRoPE2DConfig,
     Field(discriminator="kind"),
+]
+
+PosEncodingConfig = Annotated[
+    RoPEConfig | NoPosEncodingConfig | LearnedPosEncodingConfig, Field(discriminator="kind")
 ]
