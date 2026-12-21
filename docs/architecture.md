@@ -4,9 +4,10 @@
 
 Users either assemble an encoder or decoder from injected modules or build a preset from a
 Pydantic config. Presets translate configuration into modules through the owning factories.
-Factories dispatch on concrete config variants. The assembled layers call structural protocols
-for attention, feed-forward computation, and normalization. This lets a component change within
-its own execution and configuration boundaries while presets keep the same wiring.
+Factories dispatch on concrete config variants or delegate construction to the config, as
+`build_ff` does. The assembled layers call structural protocols for attention, feed-forward
+computation, and normalization. This lets a component change within its own execution and
+configuration boundaries while presets keep the same wiring.
 
 To add a configurable variant, follow the owning module's README. A feed-forward change, for
 example, starts at the implementation, the discriminated config and builder, then continues to

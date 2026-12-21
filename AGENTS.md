@@ -84,8 +84,8 @@ their original causes; unexpected programming failures may propagate.
 - Keep configs next to the classes they configure, e.g. `attention/config.py` and
   `feedforward/config.py`.
 - Keep cross-cutting configs (`LayerConfig`, `EncoderConfig`, `DecoderConfig`) in `config.py`.
-- Each module owns a `factory.py` with a `build_*` function that dispatches on config type
-  via `match`.
+- Each module owns a `factory.py` with a `build_*` function. Factories dispatch on config type
+  via `match` or delegate to construction on the config, as described in the owning README.
 - Keep opinionated presets in `presets/`, with one file per preset class.
 - Define protocols in their owning module (`attention/protocols.py`, etc.), not a central file.
 - Implement protocols structurally; implementations do not import the protocols they implement.
