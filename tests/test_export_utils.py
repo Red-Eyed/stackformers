@@ -12,6 +12,7 @@ from onnxscript import ir
 
 from tests.export_utils import (
     ONNX_OPSET_CASES,
+    PACKED_ONNX_OPSET_CASES,
     ExportShapeMode,
     InvalidGraph,
     _assert_onnx_opset_version,
@@ -39,7 +40,9 @@ def onnx_program_factory() -> Callable[[str, int], torch.onnx.ONNXProgram]:
 
 def test_opset_parameters_do_not_blanket_xfail() -> None:
     """Supported cases must pass, and whole-test failures must never be suppressed."""
-    assert all(not case.marks for case in ONNX_OPSET_CASES)
+    for cases, fast_opsets in ((ONNX_OPSET_CASES, (18, 25)), (PACKED_ONNX_OPSET_CASES, (20, 25))):
+        assert all(mark.name == "slow" for case in cases for mark in case.marks)
+        assert tuple(case.values[0] for case in cases if not case.marks) == fast_opsets
 
 
 @pytest.mark.parametrize("opset", [15, 16, 17, 18, 25])

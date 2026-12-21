@@ -49,4 +49,4 @@ jobs:
           MKL_NUM_THREADS: "1"
           OPENBLAS_NUM_THREADS: "1"
           PYTEST_ADDOPTS: --durations=15
-        run: just check
+        run: just check-fast

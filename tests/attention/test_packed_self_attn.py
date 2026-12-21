@@ -13,7 +13,7 @@ from stackformers.positional.config import RoPE1DConfig
 from stackformers.positional.rope1d import RotaryEmbedding1D
 from stackformers.sequence import PaddedInput, SequenceInput, make_packed_input, make_padded_input
 from tests.conftest import atol
-from tests.export_utils import ExportShapeMode, export_and_run
+from tests.export_utils import PACKED_ONNX_OPSET_CASES, ExportShapeMode, export_and_run
 
 if TYPE_CHECKING:
     from stackformers.attention.masking import SelfAttentionMask
@@ -148,7 +148,7 @@ def onnx_query() -> PaddedInput:
 
 
 @pytest.mark.parametrize("shape_mode", tuple(ExportShapeMode), ids=lambda mode: mode.value)
-@pytest.mark.parametrize("opset_version", range(20, 26))
+@pytest.mark.parametrize("opset_version", PACKED_ONNX_OPSET_CASES)
 @pytest.mark.parametrize("pack_weights", [False, True], ids=["ordinary-weights", "packed-weights"])
 def test_onnx_export(
     onnx_source: SelfAttention,

@@ -19,6 +19,12 @@ Use the [Justfile](Justfile) recipes for formatting, linting, type-checking, tes
 The same checks include library code, tests, and examples. Read [AGENTS.md](AGENTS.md) for
 repository design and testing conventions.
 
+`just check-fast` runs the same gate as GitHub Actions. Use `just test-fast` to run the
+CI test selection locally and `just test` for the full suite. Mark extended cases with
+`pytest.mark.slow` and keep representative cases in CI. The shared ONNX matrices keep the
+lowest required and highest tested opsets in CI. Run `just check` locally when validating
+the full matrix.
+
 ## Proposing a component
 
 Explain the research use case and why existing composition cannot express it. Keep each
