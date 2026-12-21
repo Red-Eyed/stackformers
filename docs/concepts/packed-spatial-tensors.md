@@ -33,3 +33,10 @@ assert [grid.shape[:2] for grid in batch.to_list()] == [(2, 3), (1, 2)]
 
 Use `to_list()` to recover rectangles or `to_padded()` for a raw dense tensor.
 [Window attention](./spatial-window-attention.md) prepares the layout for attention.
+
+## Compare layouts at fixed topology
+
+Compare a restored grid against the original logical row and column order.
+Keep feature values and absolute positions paired even when they are stored in
+a different order. Report per-sample extents when measuring the cost of converting
+to a dense output. [Spatial sequence tests](https://github.com/Red-Eyed/stackformers/blob/1f3c4565207cdaecbd1ffc0318dec08bc64b307c/tests/attention2d/test_sequence.py)

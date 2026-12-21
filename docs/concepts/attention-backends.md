@@ -35,3 +35,12 @@ Explicit pair masks and additive distance bias use the padded fallback.
 See [Compatibility and evidence](../compatibility.md#backend-selection) for the
 conditions tested in this repository. [PR #6](https://github.com/Red-Eyed/stackformers/pull/6)
 tracks backend policy and benchmark work.
+
+## Measure the path that actually ran
+
+Use the same batch, visibility, and weights for numerical checks. Use evaluation
+mode to remove dropout from a backend comparison. When timing, record the
+profiled kernel and note where conversion happens. Compare end-to-end latency
+as well as the kernel when scattering or gathering contributes to workload cost.
+[Attention kernel tests](../../tests/attention/test_kernels.py) ·
+[Measurement protocol](../research.md#measure-execution)

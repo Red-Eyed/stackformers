@@ -29,6 +29,6 @@ const vectors = computed(() => {
         </tr>
       </tbody>
     </table>
-    <p class="demo-caption">The learned scale is fixed at 1 and the LayerNorm bias at 0.</p>
+    <p class="demo-caption">Both rows use ε = 10⁻⁵ and scale 1. The LayerNorm bias is 0.</p>
   </div>
 </template>

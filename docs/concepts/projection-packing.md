@@ -33,3 +33,11 @@ with torch.no_grad():
 Load weights in the layout that the checkpoint uses. Convert before creating an
 optimizer. [Projection conversion](../api-guide.md#convert-projection-layouts) covers model-wide
 conversion and the saved configuration.
+
+## Compare projection layouts
+
+Change projection layout with the same parameter values, token layout, and
+evaluation mode. Compare output and gradient tolerances separately, then measure
+the resulting operators. Check the checkpoint round trip in the format you intend
+to load. [Self-attention parity and gradients](../../tests/attention/test_packed_self_attn.py) ·
+[Model conversion tests](../../tests/test_packing.py)

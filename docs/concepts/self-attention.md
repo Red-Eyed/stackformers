@@ -31,3 +31,11 @@ Padded inputs have features `(b, n, d)` and packed inputs have `(nt, d)`.
 The attention module returns features on the same sequence axis.
 [Visibility](./attention-masks.md), [position](./positional-encoding.md), and
 [K/V sharing](./grouped-query-attention.md) affect different steps of this operation.
+
+## Ablation controls
+
+Keep sample boundaries and attention visibility fixed when testing a different
+position rule or Q/K normalization. Record the dtype, number of heads, and width
+per head. If the change affects dispatch, verify padded or packed numerical parity
+before attributing a runtime difference to the operator.
+[Self-attention tests](../../tests/attention/test_self_attn.py)

@@ -36,3 +36,11 @@ assert block(tokens).shape == tokens.shape
 
 Gated variants can [pack their input projections](./projection-packing.md).
 `AlignmentConfig` can round internal width independently of the external shape.
+
+## Ablation controls
+
+Report the actual hidden width, parameter count, and forward/backward runtime for
+each variant. Hold the external width and the rest of the residual block fixed.
+Gated and ungated variants can match parameter count with different widths.
+[Matched-parameter example](../research.md#design-an-operator-ablation) ·
+[Feed-forward factory tests](../../tests/feedforward/test_factory.py)

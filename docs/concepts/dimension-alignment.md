@@ -32,3 +32,10 @@ assert config.inner_dim == 192
 
 The same config can round attention's head width. Leave alignment unset to use
 the width selected by the ordinary config rules.
+
+## Report the effective dimensions
+
+Record the effective `inner_dim` or `dim_head` and count parameters from the
+constructed modules. A timing change can reflect both hardware alignment and
+different tensor sizes. Treat alignment as a model-size change in an ablation
+whenever the effective dimension changes. [Dimension rounding tests](../../tests/test_alignment.py)

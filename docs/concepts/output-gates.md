@@ -23,3 +23,11 @@ import torch
 value, logit = torch.tensor(8.0), torch.tensor(0.0)
 torch.testing.assert_close(value * logit.sigmoid(), torch.tensor(4.0))
 ```
+
+## Ablation controls
+
+Specify the location, shape, and initialization of the gate. Hold ordinary
+attention weights and visibility fixed for an equation check. Report the added
+parameters and initial gain when comparing learned headwise and channelwise
+gates in training.
+[Gate proposal and variants](https://github.com/Red-Eyed/stackformers/pull/5)

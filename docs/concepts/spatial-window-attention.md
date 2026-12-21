@@ -30,3 +30,11 @@ assert attention(grid).to_list()[0].shape == (3, 5, 64)
 Logical rows and columns determine membership. The default coordinate policy
 passes absolute positions to RoPE. A window-normalized policy instead centers
 and rescales coordinates in each window. It still uses the same windows.
+
+## Report the boundary conditions
+
+Include at least one sample with a nondivisible extent. Record the input and aligned
+shapes, window shape, and coordinate policy. Test numerical agreement in grid order
+when comparing two storage layouts for the same window pattern.
+[Window layout tests](https://github.com/Red-Eyed/stackformers/blob/1f3c4565207cdaecbd1ffc0318dec08bc64b307c/tests/attention2d/test_windows.py) ·
+[Spatial attention tests](https://github.com/Red-Eyed/stackformers/blob/1f3c4565207cdaecbd1ffc0318dec08bc64b307c/tests/attention2d/test_self_attn.py)

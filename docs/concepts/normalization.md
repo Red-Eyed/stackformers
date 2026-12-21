@@ -29,3 +29,10 @@ assert not torch.allclose(rms(x), rms(x + 2))
 [Normalization placement](./norm-placement.md) controls where the norm sits
 within a block. Attention Q/K normalization is another use of RMSNorm: it
 acts on head channels before the dot product.
+
+## Ablation controls
+
+Keep placement and affine initialization fixed when testing the normalization
+equation. The default epsilons are `1e-5` for LayerNorm and `1e-6` for RMSNorm.
+Set and report the same epsilon when you want to control that difference.
+[Normalization tests](../../tests/test_norm.py)

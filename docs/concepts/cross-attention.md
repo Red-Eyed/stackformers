@@ -33,3 +33,12 @@ Both inputs must use the same layout. Packed inputs pair samples by their sample
 indices, even when query and source lengths differ. An explicit boolean
 `cross_attn_mask` has shape `(n, s)` and combines with context validity.
 [Cached cross-attention](./kv-cache.md) can project an unchanged encoder context once.
+
+## Control the source and target axes
+
+Report query lengths and context lengths separately. Cross-attention uses a
+rectangular score matrix per head, so two workloads with the same number of
+query tokens can have different context costs. Keep the context features and
+validity fixed when measuring changes to query grouping or source projection packing.
+[Cross-attention tests](../../tests/attention/test_cross_attn.py) ·
+[Packed projection parity](../../tests/attention/test_packed_cross_attn.py)

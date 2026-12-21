@@ -56,9 +56,19 @@ try {
   const summary = () => page.locator('.demo-summary').first().innerText()
   const slider = name => page.getByRole('slider', { name, exact: true })
 
+  await page.setViewportSize({ width: 390, height: 900 })
   await visit()
-  await page.getByRole('link', { name: 'Browse concepts' }).click()
+  const homepage = page.getByRole('main')
+  await homepage.getByRole('heading', { name: 'Experimental comparisons' }).waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The research homepage fits a narrow viewport')
+  await homepage.getByRole('link', { name: 'research checklist', exact: true }).click()
+  await page.getByRole('heading', { name: 'Design an operator ablation' }).waitFor()
+  await visit()
+  await homepage.getByRole('link', { name: 'Visual concept guide', exact: true }).click()
   await page.getByRole('heading', { name: 'Visual concept guide' }).waitFor()
+  await page.getByRole('heading', { name: 'Live walkthroughs' }).waitFor()
+  await page.setViewportSize({ width: 1280, height: 800 })
 
   const pages = (await readdir(dist + 'concepts')).filter(name => name.endsWith('.html') && name !== 'index.html')
   assert.ok(pages.length > 0, 'The build must contain concept pages')
@@ -80,12 +90,12 @@ try {
 
   await visit('concepts/attention-masks.html')
   assert.match(await summary(), /15 visible pairs/)
-  await page.getByLabel('Visibility').selectOption('bidirectional')
+  await page.getByRole('combobox', { name: 'Visibility' }).selectOption('bidirectional')
   assert.match(await summary(), /25 visible pairs/)
 
   await visit('concepts/grouped-query-attention.html')
-  await page.getByLabel('Query heads').selectOption('12')
-  await page.getByLabel('K/V heads').selectOption('3')
+  await page.getByRole('combobox', { name: 'Query heads' }).selectOption('12')
+  await page.getByRole('combobox', { name: 'K/V heads' }).selectOption('3')
   assert.match(await summary(), /4 queries per K\/V head.*3 of 12/)
   await page.getByRole('button', { name: 'Reset' }).click()
   assert.match(await summary(), /2 of 8/)
@@ -108,7 +118,7 @@ try {
   await visit('concepts/kv-cache.html')
   await page.getByRole('button', { name: 'Decode one token' }).click()
   assert.match(await summary(), /1 of 5 slots valid/)
-  await page.getByLabel('Cache layout').selectOption('growing')
+  await page.getByRole('combobox', { name: 'Cache layout' }).selectOption('growing')
   assert.match(await summary(), /1 of 1 slots valid/)
 
   await visit('concepts/spatial-pooling.html')

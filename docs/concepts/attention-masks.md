@@ -36,3 +36,12 @@ sets the complete local pair pattern. True means allowed. Padding and packed
 sample boundaries still apply. Fully excluded rows produce zero attention output.
 Use tensor validity for custom masks or local windows. See
 [Explicit validity](../inference.md#explicit-validity).
+
+## Compare visibility independently of dispatch
+
+A native symbolic causal mode and an explicit boolean triangle express the same
+visible pairs on a fully valid sequence. They can dispatch differently on packed
+inputs. Compare their outputs before comparing latency, and report the backend for
+each run. For a locality ablation, record the exact causal or bidirectional
+window convention. [Mask resolution tests](../../tests/attention/test_masking.py) ·
+[Kernel window tests](../../tests/attention/test_kernels.py)

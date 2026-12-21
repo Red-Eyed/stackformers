@@ -32,7 +32,7 @@ watchEffect(() => {
   context.lineTo(px(0), py(maxY))
   context.stroke()
 
-  context.font = '14px system-ui'
+  context.font = '16px system-ui'
   context.fillStyle = '#dfebf1'
   for (const x of [minX, 0, maxX]) context.fillText(String(x), px(x) - 6, height - 16)
   for (const y of [minY, maxY]) context.fillText(String(y), 8, py(y) + 5)

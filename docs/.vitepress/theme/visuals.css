@@ -27,7 +27,7 @@
   align-content: start;
   gap: 4px;
   min-width: 124px;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .demo :is(button, select) {
@@ -47,16 +47,19 @@
 .demo button:disabled { cursor: default; opacity: 0.5; }
 .demo input[type="range"] { accent-color: var(--demo-accent); }
 .demo label output { color: var(--demo-muted); }
-.demo-summary { font-variant-numeric: tabular-nums; }
+.demo-summary {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
 .demo-caption { color: var(--demo-muted); font-size: 14px; }
 
 .demo-grid {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  width: min(100%, var(--grid-width, 360px));
+  width: min(100%, var(--grid-width, 416px));
   gap: 3px;
   margin-block: 8px 12px;
-  font-size: 12px;
+  font-size: clamp(11px, 1.5vw, 14px);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }

@@ -58,3 +58,11 @@ The fixed-capacity strategy uses ONNX opset 24 for scatter and valid-prefix
 attention. Buffer sharing is a runtime binding decision.
 [Inference contracts](../inference.md) and [Compatibility and evidence](../compatibility.md)
 list the tested strategies and environments.
+
+## Record the execution contract
+
+When comparing eager and exported results, hold weights, inputs, and dtype fixed.
+Report the opset, provider, dynamic axes, and the tolerance used for parity.
+The example checks one encoder input shape. A dynamic export study needs a range
+of shape cases and boundary values for the exported inputs.
+[Export boundaries](../compatibility.md#export-boundaries)

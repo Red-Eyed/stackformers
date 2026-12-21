@@ -33,3 +33,12 @@ representation stores `max_seqlen` alongside the boundaries, and
 `to_padded()` can reconstruct a right-padded batch of the logical sequences.
 For nested tensors, `AllValid()`, and conversion constraints, see
 [Tensor batches and conversions](../api-guide.md#tensor-batches-and-conversions).
+
+## Layout parity
+
+Start with one model in evaluation mode. Compare the packed output to the padded
+output gathered with `materialize_padding_mask`, using the same coordinates and
+sample order. This validates valid-token parity for the tested dtype and backend.
+Time the gather or scatter separately if your input pipeline pays that cost.
+[Runnable parity example](../../examples/padded_and_packed.py) ·
+[Sequence and gradient tests](../../tests/test_sequence.py)

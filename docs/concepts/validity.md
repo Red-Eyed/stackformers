@@ -35,3 +35,11 @@ assert mask.shape == (2, 3) and bool(mask.all())
 
 [Inference](../inference.md#explicit-validity) describes cache adapters that
 require the marker.
+
+## Compare validity contracts
+
+Use a fully valid batch and global, bias-free attention when comparing
+`AllValid()` to an explicit all-true mask. Keep positions and weights identical.
+With ragged inputs the tensor mask defines the reference result. Check whether
+the workload pays for mask materialization or conversion before measuring latency.
+[Validity and mask admission tests](../../tests/attention/test_all_valid.py)

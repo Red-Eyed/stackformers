@@ -38,3 +38,11 @@ assert model(batch).to_list()[0].shape == (4, 4, 64)
 This example draws the square special case. Rectangular schedules generalize the
 tile order. [The spatial encoder guide](https://github.com/Red-Eyed/stackformers/blob/1f3c4565207cdaecbd1ffc0318dec08bc64b307c/stackformers/encoder2d/README.md)
 documents schedule constraints and pooling behavior.
+
+## Verify before measuring
+
+Use the same window schedule, parameters, and source grids for local window
+preparation and the shared layout. Compare outputs in logical grid order. Time
+layout preparation and the full encoder path separately, and record the schedules
+that actually use the shared order.
+[Morton order tests](https://github.com/Red-Eyed/stackformers/blob/1f3c4565207cdaecbd1ffc0318dec08bc64b307c/tests/encoder2d/test_morton.py)
