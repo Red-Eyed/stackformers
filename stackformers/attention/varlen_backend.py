@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import warnings
 from enum import Enum, auto
-from typing import TYPE_CHECKING, NamedTuple, ParamSpec, Protocol, TypeVar, assert_never
+from typing import TYPE_CHECKING, NamedTuple, ParamSpec, Protocol, TypeVar, assert_never, cast
 
 import torch
 from torch import Tensor
@@ -87,6 +87,9 @@ def _load() -> Result[_VarlenKernel, ImportError]:
         from torch.nn.attention.varlen import varlen_attn
     except ImportError as exc:
         return Err(exc)
+
+    vendor = cast("Callable[..., object]", varlen_attn)
+
     def invoke(
         *,
         query: Tensor,
@@ -100,7 +103,7 @@ def _load() -> Result[_VarlenKernel, ImportError]:
     ) -> object:
         """Only pass the newer keyword when compact KV heads require it."""
         if query.shape[1] != key.shape[1]:
-            return varlen_attn(
+            return vendor(
                 query=query,
                 key=key,
                 value=value,
@@ -111,7 +114,7 @@ def _load() -> Result[_VarlenKernel, ImportError]:
                 window_size=window_size,
                 enable_gqa=True,
             )
-        return varlen_attn(
+        return vendor(
             query=query,
             key=key,
             value=value,
