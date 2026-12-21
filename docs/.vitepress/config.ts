@@ -63,6 +63,7 @@ export default defineConfig({
           { text: 'Masks and windows', link: '/concepts/attention-masks' },
           { text: 'MHA, GQA, and MQA', link: '/concepts/grouped-query-attention' },
           { text: 'Positional encodings', link: '/concepts/positional-encoding' },
+          { text: 'Directional RoPE', link: '/concepts/directional-rope' },
           { text: 'Relative distance bias', link: '/concepts/distance-bias' },
         ],
       },
@@ -97,7 +98,6 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'DyT and Derf', link: '/concepts/dyt-derf' },
-          { text: 'Directional RoPE', link: '/concepts/directional-rope' },
           { text: 'Attention sinks', link: '/concepts/attention-sinks' },
           { text: 'Output gates', link: '/concepts/output-gates' },
           { text: 'Attention residuals', link: '/concepts/attention-residuals' },
