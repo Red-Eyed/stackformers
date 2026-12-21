@@ -63,6 +63,10 @@ class SelfAttention(nn.Module):
         self.k_norm: nn.Module = nn.RMSNorm(dh) if config.qk_norm else nn.Identity()
         nn.init.normal_(self.to_out.weight, std=0.02)
 
+    def _project_output(self, query: Tensor, output: Tensor) -> Tensor:
+        """Project merged attention heads; subclasses can modulate them first."""
+        return self.dropout(self.to_out(output))
+
     def _forward_padded(self, input: PaddedTensor, self_attn_mask: SelfAttentionMask) -> Tensor:
         """Share projection and positional math across the two dense validity contracts."""
         cfg = self.config
@@ -88,7 +92,7 @@ class SelfAttention(nn.Module):
             )
         )
         out = padded_sdpa(q, k, v, input.mask, causal, window, bias, allowed)
-        projected: Tensor = self.dropout(self.to_out(rearrange(out, "b h n d -> b n (h d)")))
+        projected = self._project_output(x, rearrange(out, "b h n d -> b n (h d)"))
         return projected
 
     def _forward_packed(self, input: PackedTensor, self_attn_mask: SelfAttentionMask) -> Tensor:
@@ -113,7 +117,7 @@ class SelfAttention(nn.Module):
             )
         )
         out = packed_attn_or_fallback(q, k, v, input, input, causal, window, bias, allowed)
-        projected: Tensor = self.dropout(self.to_out(rearrange(out, "nt h d -> nt (h d)")))
+        projected = self._project_output(x, rearrange(out, "nt h d -> nt (h d)"))
         return projected
 
     @override

@@ -165,3 +165,18 @@ parameter counts and checkpoint compatibility. Positional encodings must use the
 attention head width. Rounding does not guarantee faster execution; alignment warnings still
 apply if the effective width is not a multiple of 64. New variants should reuse the shared
 config behavior so factories and modules consume the same effective width.
+
+
+## Query-dependent SDPA output gating
+
+`HeadwiseGate` and `ChannelwiseGate` implement an injected post-SDPA gate: sigmoid
+scores projected from the query stream multiply the attention result before the final
+output projection. `build_output_gate` constructs them from separate discriminated
+configs. Use `GatedSelfAttention` or `GatedCrossAttention` as attention collaborators
+of a manually assembled transformer layer. The existing plain attention defaults and
+checkpoint state remain unchanged. Both gated variants reuse padded and packed token
+execution. Fused projection conversion is intentionally rejected, and existing cache
+adapters reject the custom attention subclasses, rather than silently bypassing gates.
+Preset and cached integration are follow-up work.
+
+Reference: [Gated Attention for Large Language Models](https://arxiv.org/abs/2505.06708).

@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, assert_never
 from stackformers.attention.bias import NoAttnBias
 from stackformers.attention.config import (
     AttnBiasConfig,
+    ChannelwiseGateConfig,
     CrossAttentionConfig,
     DistanceBiasConfig,
+    HeadwiseGateConfig,
     NoAttnBiasConfig,
     PackedCrossAttentionConfig,
     PackedSelfAttentionConfig,
@@ -16,6 +18,7 @@ from stackformers.attention.config import (
 )
 from stackformers.attention.cross_attn import CrossAttention
 from stackformers.attention.distance_bias import RelativeDistanceBias
+from stackformers.attention.output_gate import ChannelwiseGate, HeadwiseGate
 from stackformers.attention.packed_cross_attn import PackedCrossAttention
 from stackformers.attention.packed_self_attn import PackedSelfAttention
 from stackformers.attention.self_attn import SelfAttention
@@ -23,9 +26,10 @@ from stackformers.attention.self_attn import SelfAttention
 if TYPE_CHECKING:
     from stackformers.attention.config import (
         CrossAttentionVariantConfig,
+        OutputGateConfig,
         SelfAttentionVariantConfig,
     )
-    from stackformers.attention.protocols import AttnBias, CrossAttn, SelfAttn
+    from stackformers.attention.protocols import AttentionOutputGate, AttnBias, CrossAttn, SelfAttn
     from stackformers.positional.protocols import PosEncoding
 
 
@@ -61,5 +65,16 @@ def build_cross_attn(config: CrossAttentionVariantConfig, pos_encoding: PosEncod
             return PackedCrossAttention(config, pos_encoding)
         case CrossAttentionConfig():
             return CrossAttention(config, pos_encoding)
+        case _:
+            assert_never(config)
+
+
+def build_output_gate(config: OutputGateConfig) -> AttentionOutputGate:
+    """Build the requested query-dependent output gate."""
+    match config:
+        case HeadwiseGateConfig():
+            return HeadwiseGate(config)
+        case ChannelwiseGateConfig():
+            return ChannelwiseGate(config)
         case _:
             assert_never(config)

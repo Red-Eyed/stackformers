@@ -59,3 +59,12 @@ class CrossAttn(Protocol):
     ) -> Tensor:
         """Attend between packed batches with the same document count."""
         ...
+
+
+@runtime_checkable
+class AttentionOutputGate(Protocol):
+    """Modulate merged attention heads before the output projection."""
+
+    def __call__(
+        self, query: Float[Tensor, "... d"], output: Float[Tensor, "... h*dh"]
+    ) -> Float[Tensor, "... h*dh"]: ...
