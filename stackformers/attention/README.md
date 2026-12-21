@@ -165,3 +165,21 @@ parameter counts and checkpoint compatibility. Positional encodings must use the
 attention head width. Rounding does not guarantee faster execution; alignment warnings still
 apply if the effective width is not a multiple of 64. New variants should reuse the shared
 config behavior so factories and modules consume the same effective width.
+
+
+## Learnable zero-value sink (research component)
+
+`LearnableAttentionSink` takes token-first ordinary attention output and its logsumexp
+(omitting the value channel). The result is multiplied by sigmoid(LSE - sink_logit),
+which is exactly equivalent to including a virtual key with a learned fixed logit and
+zero value. The reference method exposes the same semantics via ordinary SDPA with
+one extra key/value and a supplied additive visibility mask. An all-excluded real-key
+row therefore has a finite zero output.
+
+The LSE path requires a backend that returns a differentiable LSE during training
+(FA4 in recent PyTorch varlen APIs). A detached LSE would silently change the Q/K
+gradient. The reference supports padded equal-head inputs; callers own causal/padding
+visibility. This component is not automatically wired into existing attention modules
+or cache adapters. Native varlen auxiliary-output integration and export benchmarks
+are follow-up work. See [PyTorch varlen](https://docs.pytorch.org/docs/main/nn.attention.varlen.html)
+and [Transformer Engine softmax types](https://docs.nvidia.com/deeplearning/transformer-engine/api/pytorch.html).

@@ -24,6 +24,8 @@ from stackformers.attention import (
     DecoderCrossAttentionCache,
     DecoderStepOutput,
     DistanceBiasConfig,
+    LearnableAttentionSink,
+    LearnableSinkConfig,
     NoAttnBias,
     NoAttnBiasConfig,
     PackedCrossAttention,
@@ -264,6 +266,8 @@ __all__ = [
     "RotaryEmbeddingND",
     "LearnedPosEncoding",
     # attention
+    "LearnableAttentionSink",
+    "LearnableSinkConfig",
     "PackedSelfAttentionConfig",
     "PackedCrossAttentionConfig",
     "SelfAttentionVariantConfig",

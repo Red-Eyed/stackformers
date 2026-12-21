@@ -1,3 +1,4 @@
+from stackformers.attention.attention_sink import LearnableAttentionSink
 from stackformers.attention.bias import NoAttnBias
 from stackformers.attention.cache import (
     CrossAttentionKVCache,
@@ -10,6 +11,7 @@ from stackformers.attention.config import (
     CrossAttentionConfig,
     CrossAttentionVariantConfig,
     DistanceBiasConfig,
+    LearnableSinkConfig,
     NoAttnBiasConfig,
     PackedCrossAttentionConfig,
     PackedSelfAttentionConfig,
@@ -30,6 +32,8 @@ from stackformers.attention.protocols import (
 from stackformers.attention.self_attn import SelfAttention
 
 __all__ = [
+    "LearnableAttentionSink",
+    "LearnableSinkConfig",
     "PackedSelfAttentionConfig",
     "PackedCrossAttentionConfig",
     "SelfAttentionVariantConfig",
