@@ -122,6 +122,9 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Documentation
 
+- [Visual concept guide](https://red-eyed.github.io/stackformers/concepts/) — illustrated operations and worked examples once the site is deployed. [Browse the source](docs/concepts/index.md).
+- [Website source and publishing instructions](docs/website.md)
+
 - [Examples and expected behavior](examples/README.md)
 - [Research reproducibility and citation](docs/research.md)
 - [API, layouts, configuration, and migration](docs/api-guide.md)
