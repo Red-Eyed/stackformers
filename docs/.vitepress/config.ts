@@ -5,7 +5,7 @@ const docsDirectory = new URL(repository + '/blob/main/docs/')
 
 export default defineConfig({
   title: 'Stackformers',
-  description: 'Visual guides to composable PyTorch transformer operations',
+  description: 'Transformer operator contracts, ablation recipes, and runtime evidence for DNN researchers',
   base: '/stackformers/',
   markdown: {
     config(markdown) {
@@ -29,17 +29,25 @@ export default defineConfig({
   },
   themeConfig: {
     nav: [
-      { text: 'Concepts', link: '/concepts/' },
-      { text: 'API', link: '/api-guide' },
-      { text: 'Inference', link: '/inference' },
+      { text: 'Experiments', link: '/research' },
+      { text: 'Operators', link: '/concepts/' },
+      { text: 'API reference', link: '/api-guide' },
     ],
     search: { provider: 'local' },
     socialLinks: [{ icon: 'github', link: repository }],
     sidebar: [
       {
-        text: 'Start here',
+        text: 'Experiments',
         items: [
-          { text: 'Concept index', link: '/concepts/' },
+          { text: 'Research overview', link: '/' },
+          { text: 'Design and reproducibility', link: '/research' },
+          { text: 'Compatibility and evidence', link: '/compatibility' },
+        ],
+      },
+      {
+        text: 'Model and tensor contracts',
+        items: [
+          { text: 'Operator index', link: '/concepts/' },
           { text: 'Model composition', link: '/concepts/composition' },
           { text: 'Tensor layout and packing', link: '/concepts/sequence-packing' },
           { text: 'Explicit token validity', link: '/concepts/validity' },
@@ -54,13 +62,12 @@ export default defineConfig({
           { text: 'Cross-attention', link: '/concepts/cross-attention' },
           { text: 'Masks and windows', link: '/concepts/attention-masks' },
           { text: 'MHA, GQA, and MQA', link: '/concepts/grouped-query-attention' },
-          { text: 'Backend selection', link: '/concepts/attention-backends' },
           { text: 'Positional encodings', link: '/concepts/positional-encoding' },
           { text: 'Relative distance bias', link: '/concepts/distance-bias' },
         ],
       },
       {
-        text: 'Layers and training',
+        text: 'Blocks and objectives',
         items: [
           { text: 'Feed-forward blocks', link: '/concepts/feed-forward' },
           { text: 'LayerNorm and RMSNorm', link: '/concepts/normalization' },
@@ -69,8 +76,9 @@ export default defineConfig({
         ],
       },
       {
-        text: 'Inference',
+        text: 'Execution and inference',
         items: [
+          { text: 'Attention backends', link: '/concepts/attention-backends' },
           { text: 'KV cache', link: '/concepts/kv-cache' },
           { text: 'ONNX export', link: '/concepts/onnx-export' },
         ],
@@ -85,7 +93,7 @@ export default defineConfig({
         ],
       },
       {
-        text: 'Research previews',
+        text: 'Research proposals',
         collapsed: true,
         items: [
           { text: 'DyT and Derf', link: '/concepts/dyt-derf' },
@@ -99,9 +107,8 @@ export default defineConfig({
         text: 'Reference',
         items: [
           { text: 'API and configuration', link: '/api-guide' },
-          { text: 'Compatibility', link: '/compatibility' },
+          { text: 'Architecture', link: '/architecture' },
           { text: 'Inference contracts', link: '/inference' },
-          { text: 'Research reproducibility', link: '/research' },
         ],
       },
     ],

@@ -56,9 +56,19 @@ try {
   const summary = () => page.locator('.demo-summary').first().innerText()
   const slider = name => page.getByRole('slider', { name, exact: true })
 
+  await page.setViewportSize({ width: 390, height: 900 })
   await visit()
-  await page.getByRole('link', { name: 'Browse concepts' }).click()
+  const homepage = page.getByRole('main')
+  await homepage.getByRole('heading', { name: 'Experimental comparisons' }).waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The research homepage fits a narrow viewport')
+  await homepage.getByRole('link', { name: 'research checklist', exact: true }).click()
+  await page.getByRole('heading', { name: 'Design an operator ablation' }).waitFor()
+  await visit()
+  await homepage.getByRole('link', { name: 'Visual concept guide', exact: true }).click()
   await page.getByRole('heading', { name: 'Visual concept guide' }).waitFor()
+  await page.getByRole('heading', { name: 'Live walkthroughs' }).waitFor()
+  await page.setViewportSize({ width: 1280, height: 800 })
 
   const pages = (await readdir(dist + 'concepts')).filter(name => name.endsWith('.html') && name !== 'index.html')
   assert.ok(pages.length > 0, 'The build must contain concept pages')

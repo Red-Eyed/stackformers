@@ -29,3 +29,10 @@ assert bias(batch).shape == (1, 1, 3, 3)
 Choose the radial range using distances in the data. The current variable-length
 backend has no slot for additive bias, so packed attention uses the
 [compatibility path](./attention-backends.md) when a distance bias is present.
+
+## Isolate the geometric signal
+
+Keep node features, head geometry, and attention masks fixed when testing a
+rigid coordinate transform. Use `NoPosEncoding` to isolate the distance signal.
+Profile additive-bias execution separately because bias materialization can change
+the backend. [Distance bias tests](../../tests/attention/test_distance_bias.py)

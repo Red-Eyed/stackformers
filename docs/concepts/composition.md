@@ -38,3 +38,12 @@ assert packed_output.shape == (5, 64)
 
 Width-changing presets place a projection between layers. The external input and
 output contracts come from the selected preset. See [variable-width encoders](../api-guide.md#zero-boilerplate).
+
+## Ablation controls
+
+Compare stacks with the same number of layers, external width, attention visibility,
+and input representation when changing one collaborator. Save both resolved configs.
+For a width-changing preset, also report the per-layer widths and projection
+dimensions. A state dict stores weights, and the config or reconstruction code
+specifies how to assemble the stack. [Encoder tests](../../tests/test_encoder.py) ·
+[Variable-width preset tests](../../tests/presets/test_variable_width_encoder.py)

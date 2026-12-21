@@ -25,3 +25,10 @@ import math
 x, alpha, beta = 1.0, 0.5, 0.25
 print(math.tanh(alpha * x), math.erf(alpha * x + beta))
 ```
+
+## Evaluate a replacement
+
+Replace the same normalization sites in each model and report the placement and
+learned affine parameters. Use matched training runs to evaluate task quality and
+optimization. The curves demonstrate a scalar response with fixed parameters.
+[Proposal and numerical checks](https://github.com/Red-Eyed/stackformers/pull/1)

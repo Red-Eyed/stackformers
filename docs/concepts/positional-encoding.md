@@ -36,3 +36,11 @@ assert attention(batch).shape == (1, 3, 64)
 
 See the [continuous-coordinate example](https://github.com/Red-Eyed/stackformers/blob/main/examples/point_cloud_encoder.py)
 for supplied 3D positions. The [directional comparison](./directional-rope.md) covers a research proposal.
+
+## Define the geometry you expect
+
+Specify coordinate units, scaling, and axis order. For a translation test, keep the
+input features fixed and shift query and key coordinates together. If your pipeline
+centers coordinates first, report that step so it can be evaluated independently
+of the positional operator. [Rotary position tests](../../tests/positional/test_rope.py) ·
+[ND coordinate tests](../../tests/positional/test_rope_nd.py)

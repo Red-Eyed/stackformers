@@ -27,3 +27,11 @@ sink = torch.logsumexp(logits, dim=0)
 weights = torch.cat((logits, sink[None])).softmax(dim=0)
 torch.testing.assert_close(weights[:-1].sum(), torch.tensor(0.5))
 ```
+
+## Verify the sink in isolation
+
+Use identical Q/K/V and the same visibility to compare a sink formulation against
+an explicit reference with a zero-value destination. Track the mass assigned to
+real keys and the magnitude of the attended output. Report where the sink logit
+is learned and whether it varies by head.
+[Proposal and SDPA reference](https://github.com/Red-Eyed/stackformers/pull/4)

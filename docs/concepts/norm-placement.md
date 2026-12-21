@@ -31,3 +31,11 @@ assert model(batch).shape == (1, 3, 64)
 
 The [API guide](../api-guide.md#explicit-config) shows which configuration values
 select each topology and how to serialize them.
+
+## Ablation controls
+
+Keep the normalization kind, attention, feed-forward operator, and final norm
+policy explicit. Report affine parameter counts because sandwich placement adds
+normalization sites. A shape or equation check establishes topology. Training
+runs on matched budgets are needed to compare optimization behavior.
+[Layer topology tests](../../tests/test_layers.py)

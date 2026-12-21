@@ -32,3 +32,11 @@ assert result.mlm_loss.ndim == 0
 
 During evaluation, the wrapper returns the clean pass and a zero auxiliary loss.
 If the wrapper and encoder are separate modules, put both in the intended mode.
+
+## Ablation controls
+
+When comparing reconstruction heads, hold the mask realization, target vectors,
+and auxiliary loss weight fixed. Report the distribution of selected tokens and
+the extra encoder pass when comparing training budgets. Include batches in which
+the mask selects no tokens. [Wrapper tests](../../tests/mlm/test_wrapper.py) ·
+[Empty-selection tests](../../tests/mlm/test_empty_selection.py)

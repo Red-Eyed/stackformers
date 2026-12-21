@@ -27,3 +27,11 @@ angle = math.pi / 4
 phase = frequency * (dx * math.cos(angle) + dy * math.sin(angle))
 print(math.cos(phase))
 ```
+
+## Ablation controls
+
+Hold the head width, positions, coordinate scales, and frequency range fixed
+when comparing directional and axial variants. If the hypothesis concerns a
+geometric invariance, evaluate paired transformed inputs and report the output
+error or downstream metric. The field illustrates a single-frequency response.
+[Proposal and reference baselines](https://github.com/Red-Eyed/stackformers/pull/3)

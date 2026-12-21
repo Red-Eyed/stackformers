@@ -26,3 +26,11 @@ values = torch.tensor([-1.0, 0.5, 2.0])
 weights = torch.zeros_like(values).softmax(dim=0)
 torch.testing.assert_close(weights @ values, torch.tensor(0.5))
 ```
+
+## Ablation controls
+
+Use a residual-addition baseline and report which intermediate branches enter
+the depth readout. Match layer depth and width for the model comparison and
+account for any extra projections and retained activations. Evaluate activation
+memory with the actual sequence lengths and depths of interest.
+[Depth readout proposal](https://github.com/Red-Eyed/stackformers/pull/7)
