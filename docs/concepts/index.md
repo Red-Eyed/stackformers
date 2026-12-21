@@ -23,6 +23,7 @@ notes for comparison. For a protocol covering an entire experiment, start with
 | [Masks and windows](./attention-masks.md) | Visibility with fixed projections and input tokens |
 | [MHA, GQA, and MQA](./grouped-query-attention.md) | Query-to-K/V grouping, accounting for projection parameters and cache width |
 | [Positional encoding](./positional-encoding.md) and [distance bias](./distance-bias.md) | Coordinate units, displacement, and geometric invariance |
+| [Directional RoPE](./directional-rope.md) | Axial or learnable Compass frequencies, with fixed input geometry |
 | [Feed-forward](./feed-forward.md), [normalization](./normalization.md), and [placement](./norm-placement.md) | Activation and residual topology, accounting for hidden widths and parameters |
 | [Masked modeling](./masked-modeling.md) | Masking policy and loss head, accounting for the additional encoder pass |
 
@@ -41,7 +42,7 @@ The spatial release candidate contains [packed grids](./packed-spatial-tensors.m
 [window attention](./spatial-window-attention.md), [cross-attention pooling](./spatial-pooling.md),
 and [Morton order](./morton-order.md). Each page links to the source commit it describes.
 
-[DyT and Derf](./dyt-derf.md), [directional RoPE](./directional-rope.md),
-[attention sinks](./attention-sinks.md), [output gates](./output-gates.md), and
+[DyT and Derf](./dyt-derf.md), [attention sinks](./attention-sinks.md),
+[output gates](./output-gates.md), and
 [attention residuals](./attention-residuals.md) are proposal pages. Their diagrams
 illustrate operations, and the linked PRs track implementation and validation.

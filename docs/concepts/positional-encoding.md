@@ -20,7 +20,7 @@ and key vectors and the frequencies of their channels.
 | --- | --- |
 | 1D RoPE | Token positions in a sequence, with optional YaRN frequency scaling |
 | 2D RoPE | Image rows and columns |
-| ND RoPE | Continuous point coordinates, such as 3D positions |
+| ND RoPE | Continuous point coordinates, including 2D Compass frequencies and 3D axial positions |
 | Learned | Discrete positions indexing a learned embedding table |
 
 ```python
@@ -34,8 +34,10 @@ attention = sf.SelfAttention(sf.SelfAttentionConfig(dim=64, heads=1), rotary)
 assert attention(batch).shape == (1, 3, 64)
 ```
 
-See the [continuous-coordinate example](https://github.com/Red-Eyed/stackformers/blob/main/examples/point_cloud_encoder.py)
-for supplied 3D positions. The [directional comparison](./directional-rope.md) covers a research proposal.
+For `RoPENDConfig`, scalar `r_min` and `r_max` apply to every coordinate axis.
+Use tuples with exactly `coords` entries to calibrate axial frequencies per axis
+in `abs_positions` order. [Continuous-coordinate example](../../examples/point_cloud_encoder.py) ·
+[Configure Compass frequencies](./directional-rope.md#use-compass-frequencies)
 
 ## Define the geometry you expect
 
