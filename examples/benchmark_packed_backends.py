@@ -46,9 +46,7 @@ def make_packed_metadata(lengths: tuple[int, ...], device: torch.device) -> tupl
     return cumulative, ids
 
 
-def document_visibility(
-    ids: Tensor, query: Tensor, key: Tensor, *, causal: bool
-) -> Tensor:
+def document_visibility(ids: Tensor, query: Tensor, key: Tensor, *, causal: bool) -> Tensor:
     """Exclude block-padding indices and cross-document attention."""
     total = ids.shape[0]
     valid = (query < total) & (key < total)
@@ -145,8 +143,7 @@ def run(
     # Fail rather than publish performance for inequivalent kernels.
     expected, actual = varlen_step(), flex_step()
     errors = [
-        float((a.float() - b.float()).abs().max())
-        for a, b in zip(expected, actual, strict=True)
+        float((a.float() - b.float()).abs().max()) for a, b in zip(expected, actual, strict=True)
     ]
     tolerance = 8e-2 if dtype == torch.bfloat16 else 2e-2
     for a, b in zip(expected, actual, strict=True):
