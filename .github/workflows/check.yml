@@ -44,4 +44,9 @@ jobs:
       - name: Report environment
         run: uv run python -c "import platform, torch; print(platform.python_version()); print(torch.__version__)"
       - name: Format, lint, type-check, and test
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: --durations=15
         run: just check
