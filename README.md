@@ -122,6 +122,9 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Documentation
 
+- [Interactive documentation](https://red-eyed.github.io/stackformers/) — visual explanations and research previews (once Pages has been deployed).
+- [Website source and publishing instructions](docs/website.md)
+
 - [Examples and expected behavior](examples/README.md)
 - [Research reproducibility and citation](docs/research.md)
 - [API, layouts, configuration, and migration](docs/api-guide.md)

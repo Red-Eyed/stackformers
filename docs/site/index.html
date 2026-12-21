@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive documentation for Stackformers, composable PyTorch transformers.">
+  <title>Stackformers — Interactive documentation</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#start">stack<span>formers</span></a>
+    <div class="toplinks">
+      <a href="https://pypi.org/project/stackformers/">PyPI</a>
+      <a href="https://github.com/Red-Eyed/stackformers">GitHub ↗</a>
+    </div>
+  </header>
+  <div class="shell">
+    <nav aria-label="Documentation" class="sidebar">
+      <p class="nav-title">Documentation</p>
+      <a href="#start">Getting started</a>
+      <a href="#packing">Packed tensors</a>
+      <a href="#rope">Spatial RoPE</a>
+      <a href="#gqa">Grouped-query attention</a>
+      <a href="#normalization">Normalization</a>
+      <a href="#deployment">Deployment</a>
+      <p class="nav-title">Research previews</p>
+      <a href="#softmax">Sinks &amp; gating</a>
+      <a href="#depth">Attention residuals</a>
+      <a href="#research">All proposals</a>
+      <p class="nav-title">Reference</p>
+      <a href="https://github.com/Red-Eyed/stackformers/blob/main/docs/api-guide.md">API &amp; configuration ↗</a>
+      <a href="https://github.com/Red-Eyed/stackformers/blob/main/examples/README.md">Runnable examples ↗</a>
+      <a href="https://github.com/Red-Eyed/stackformers/blob/main/docs/compatibility.md">Compatibility ↗</a>
+    </nav>
+    <main id="main">
+      <section id="start" class="intro">
+        <p class="eyebrow">PyTorch · Transformer building blocks</p>
+        <h1>Build, inspect and experiment with transformers.</h1>
+        <p class="lead">Stackformers separates attention, positional encoding, feedforward, normalization and token layout into composable components. Explore the math and shapes directly, then use the API to run your own experiments.</p>
+        <div class="actions">
+          <a class="primary" href="#packing">Explore token layouts</a>
+          <a class="secondary" href="https://github.com/Red-Eyed/stackformers/blob/main/docs/api-guide.md">API guide ↗</a>
+        </div>
+        <h2>One encoder, two tensor layouts</h2>
+        <p>Use either layout without changing the model weights.</p>
+        <div class="codebox"><div class="codehead">Python <button type="button" id="copy-code">Copy</button></div><pre><code id="quickstart">import torch
+import stackformers as sf
+
+model = sf.TransformerEncoder(
+    sf.plain_encoder_config(
+        dim=64, heads=1, num_layers=2, ff_mult=3.0
+    )
+).eval()
+
+sequences = [torch.randn(8, 64), torch.randn(5, 64)]
+padded = sf.PaddedTensor.from_list(sequences)
+
+with torch.no_grad():
+    padded_output = model(padded)             # (2, 8, 64)
+    packed_output = model(padded.to_packed()) # (13, 64)</code></pre></div>
+        <div class="notice">The stable examples describe the API on <code>main</code>. Research previews illustrate proposed functionality, not released APIs or measured accuracy/latency.</div>
+      </section>
+
+      <section id="packing">
+        <h2>Padded vs. packed tensors</h2>
+        <p>Store unequal-length sequences in a dense batch or compact them into one contiguous buffer. Cumulative offsets preserve document boundaries; valid tokens attend only within their own sequence in global self-attention.</p>
+        <div class="lab" data-demo="packing">
+          <div class="lab-header"><h3>Token layout simulator</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Sequence A <output for="len-a">12</output><input type="range" id="len-a" min="1" max="16" value="12"></label>
+            <label>Sequence B <output for="len-b">5</output><input type="range" id="len-b" min="1" max="16" value="5"></label>
+            <label>Sequence C <output for="len-c">8</output><input type="range" id="len-c" min="1" max="16" value="8"></label>
+          </div>
+          <div class="token-legend"><span><i class="seq-a"></i> A</span><span><i class="seq-b"></i> B</span><span><i class="seq-c"></i> C</span><span><i class="padding-key"></i> Padding</span></div>
+          <div class="layout-label"><strong>Padded</strong><span id="padded-shape"></span></div>
+          <div id="padded-grid" class="token-grid" role="img" aria-label="Padded token layout"></div>
+          <div class="layout-label"><strong>Packed</strong><span id="packed-shape"></span></div>
+          <div id="packed-grid" class="token-grid packed" role="img" aria-label="Packed token layout"></div>
+          <p class="mono caption" id="offsets"></p>
+          <div class="metrics">
+            <div><span>Valid / padded slots</span><strong id="pack-slots">—</strong></div>
+            <div><span>Dense slot utilization</span><strong id="pack-util">—</strong></div>
+            <div><span>Valid / padded score pairs</span><strong id="pack-pairs">—</strong></div>
+          </div>
+          <p class="caption">Score pairs count noncausal self-attention per head, ignoring kernel tiling: sum of squared lengths versus batch size × maximum length². These are logical counts, not a FLOP or latency benchmark.</p>
+        </div>
+        <p><strong>Backend caveat:</strong> eligible CUDA fp16/bf16 inputs may use variable-length attention. CPU and other unsupported paths may scatter to padded SDPA. Packed token storage does not guarantee packed computation.</p>
+        <a href="https://github.com/Red-Eyed/stackformers/blob/main/examples/padded_and_packed.py">Run the parity example ↗</a>
+      </section>
+
+      <section id="rope">
+        <h2>Spatial rotary position encoding</h2>
+        <p>RoPE rotates pairs of features by a phase derived from coordinates. Axial RoPE assigns frequency pairs to coordinate axes. A directional variant uses projections onto arbitrary directions; this is a research preview of <a href="https://github.com/Red-Eyed/stackformers/pull/3">PR #3</a>, not a complete <a href="https://proceedings.mlr.press/v306/min26f.html">Compass-RoPE</a> reproduction.</p>
+        <div class="equation">φ = ω · (p / r) <span>φ phase in radians; ω frequency vector; p relative position; r axis scales (positive).</span></div>
+        <div class="lab" data-demo="rope">
+          <div class="lab-header"><h3>Relative-position similarity field</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>X displacement <output for="rope-x">2</output><input id="rope-x" type="range" min="-8" max="8" step=".25" value="2"></label>
+            <label>Y displacement <output for="rope-y">1</output><input id="rope-y" type="range" min="-8" max="8" step=".25" value="1"></label>
+            <label>X scale <output for="rope-rx">1</output><input id="rope-rx" type="range" min=".5" max="4" step=".25" value="1"></label>
+            <label>Y scale <output for="rope-ry">1</output><input id="rope-ry" type="range" min=".5" max="4" step=".25" value="1"></label>
+            <label>Angular frequency (rad/unit) <output for="rope-freq">1</output><input id="rope-freq" type="range" min=".25" max="2.5" step=".05" value="1"></label>
+          </div>
+          <div class="chart-grid">
+            <figure><figcaption>Axial · 0°, 90°</figcaption><canvas id="axial" width="300" height="300" aria-label="Axial similarity field"></canvas><p>At marked displacement: <strong id="axial-score">—</strong></p></figure>
+            <figure><figcaption>Directional · 0°, 45°, 90°, 135° <small>Preview</small></figcaption><canvas id="directional" width="300" height="300" aria-label="Directional similarity field"></canvas><p>At marked displacement: <strong id="directional-score">—</strong></p></figure>
+          </div>
+          <div class="legend"><span>−1</span><i></i><span>+1</span></div>
+          <p class="caption">Both fields show the mean of cos(φ) over four equal-weight rotation pairs (the axial directions each repeated twice), at one frequency magnitude. Coordinates span −8 to +8 on each axis. The marker shows (X, Y). This is an illustrative positional kernel for equal channels, not the exact learned Q/K attention score. Axis scaling is applied to coordinates; a larger scale means slower phase change along that axis. More directions do not guarantee rotation invariance.</p>
+        </div>
+        <p>For ND, use a frequency vector in the same coordinate space as each point; a 2D field is only a slice. Stackformers' stable RoPE variants support spatial coordinates; the directional assignment is a proposal.</p>
+        <a href="https://github.com/Red-Eyed/stackformers/blob/main/examples/point_cloud_encoder.py">Continuous-coordinate example ↗</a>
+      </section>
+
+      <section id="gqa">
+        <h2>Grouped-query attention</h2>
+        <p>Multiple query heads can share a key/value head. MHA has one K/V head per query head; MQA has a single shared K/V head. GQA lies between them.</p>
+        <div class="lab" data-demo="gqa">
+          <div class="lab-header"><h3>Head assignment</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Query heads <select id="query-heads"><option>4</option><option selected>8</option><option>12</option><option>16</option></select></label>
+            <label>K/V heads <select id="kv-heads"><option>2</option></select></label>
+          </div>
+          <div id="head-groups" class="head-groups"></div>
+          <div class="metrics">
+            <div><span>Queries per KV head</span><strong id="queries-per-head">—</strong></div>
+            <div><span>KV storage vs. MHA</span><strong id="kv-ratio">—</strong></div>
+          </div>
+          <p class="caption">The storage ratio assumes equal head dimension, dtype, sequence length and batch size, with unexpanded K/V tensors. It does not imply the same latency or transient memory reduction.</p>
+        </div>
+        <p>GQA/MQA are available in the stable API. <a href="https://github.com/Red-Eyed/stackformers/pull/2">PR #2</a> proposes preserving grouped K/V heads for native packed attention where the backend supports it.</p>
+      </section>
+
+      <section id="normalization">
+        <h2>Normalization and element-wise transforms</h2>
+        <p>LayerNorm centers and rescales features; RMSNorm rescales without centering. DyT and Derf are proposed element-wise alternatives using learned scale and affine parameters, without a per-token feature reduction.</p>
+        <div class="lab" data-demo="vector-norm">
+          <div class="lab-header"><h3>LayerNorm vs. RMSNorm</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Common input shift <output for="vector-shift">1</output><input id="vector-shift" type="range" min="-4" max="4" step=".25" value="1"></label>
+          </div>
+          <div class="vector-readout"><span>Input</span><code id="raw-vector"></code><span>LayerNorm</span><code id="layer-vector"></code><span>RMSNorm</span><code id="rms-vector"></code></div>
+          <p class="caption">Add a constant to every feature of [−2, −1, 1, 2]. LayerNorm removes the offset through centering; RMSNorm does not. Both computations use ε = 10⁻⁵ and fixed identity affine parameters, not a specific trained module.</p>
+        </div>
+        <div class="lab" data-demo="norm">
+          <div class="lab-header"><h3>DyT / Derf response curves <small>Preview · <a href="https://github.com/Red-Eyed/stackformers/pull/1">PR #1</a></small></h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Input scale α <output for="norm-alpha">0.5</output><input id="norm-alpha" type="range" min=".1" max="2" step=".05" value=".5"></label>
+            <label>Derf input shift β <output for="norm-beta">0</output><input id="norm-beta" type="range" min="-2" max="2" step=".1" value="0"></label>
+          </div>
+          <canvas id="norm-curve" width="640" height="320" aria-label="DyT and Derf response versus input"></canvas>
+          <div class="curve-legend"><span class="cyan">DyT: tanh(αx)</span><span class="orange">Derf: erf(αx + β)</span></div>
+          <p class="caption">Horizontal axis: input feature x. Vertical axis: transform output. Output gain and bias fixed to 1 and 0. The error-function curve uses a numerical approximation solely for this visualization. LayerNorm and RMSNorm depend on the full feature vector and cannot be represented by the same scalar response independently of input statistics.</p>
+        </div>
+        <a href="https://github.com/Red-Eyed/stackformers/blob/main/docs/api-guide.md#composition">Composition and norm placement ↗</a>
+      </section>
+
+      <section id="deployment">
+        <h2>Deployment and backend selection</h2>
+        <p>Input layout, projection layout and cache strategy are independent. Select supported built-in components, then validate eager numerical agreement and compile/export behavior for your input shapes.</p>
+        <div class="guide-grid">
+          <a class="guide" href="https://github.com/Red-Eyed/stackformers/blob/main/docs/inference.md"><strong>Inference contracts ↗</strong><span>ONNX, packed projections, all-valid inputs and cache strategies.</span></a>
+          <a class="guide" href="https://github.com/Red-Eyed/stackformers/blob/main/docs/compatibility.md"><strong>Compatibility evidence ↗</strong><span>CPU/CUDA paths, dtype restrictions and export boundaries.</span></a>
+          <a class="guide" href="https://github.com/Red-Eyed/stackformers/pull/6"><strong>Backend benchmark preview ↗</strong><span>Compare eligible packed and padded paths using representative lengths and measured timings.</span></a>
+        </div>
+        <p>No universal crossover length or speedup is assumed. Measure conversion costs, warmup, accelerator synchronization, and the actual target backend. For mobile deployment, benchmark the exported graph on the target runtime and device.</p>
+      </section>
+
+      <section id="softmax">
+        <h2>Learnable sinks and attention gating</h2>
+        <p class="preview">Research previews · <a href="https://github.com/Red-Eyed/stackformers/pull/4">PR #4</a> and <a href="https://github.com/Red-Eyed/stackformers/pull/5">PR #5</a></p>
+        <p>A zero-value sink adds probability mass to softmax without adding a corresponding value. A sigmoid gate separately modulates attention output. These are distinct mechanisms, shown together only to make their effects comparable.</p>
+        <div class="equation">Sink multiplier = sigmoid(L − s) <span>L is the log-sum-exp of ordinary logits; s is the sink logit. For a nonempty row, multiply ordinary attention output by this factor.</span></div>
+        <div class="lab" data-demo="softmax">
+          <div class="lab-header"><h3>Output modulation</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Ordinary LSE (L) <output for="sink-lse">2</output><input id="sink-lse" type="range" min="-5" max="5" step=".1" value="2"></label>
+            <label>Sink logit (s) <output for="sink-logit">0</output><input id="sink-logit" type="range" min="-5" max="5" step=".1" value="0"></label>
+            <label>Gate logit (g) <output for="gate-logit">0</output><input id="gate-logit" type="range" min="-5" max="5" step=".1" value="0"></label>
+          </div>
+          <div class="bar-label"><span>Ordinary attention probability</span><strong id="sink-value">—</strong></div>
+          <div class="bar-track"><div id="sink-bar" class="bar-fill"></div></div>
+          <div class="bar-label"><span>Independent sigmoid gate</span><strong id="gate-value">—</strong></div>
+          <div class="bar-track"><div id="gate-bar" class="bar-fill orange-fill"></div></div>
+          <p class="caption">Unfilled sink bar represents sink probability; unfilled gate bar represents suppression, not probability mass. Gating can be per head or per channel. These sliders do not represent trained parameters or measured performance.</p>
+        </div>
+      </section>
+
+      <section id="depth">
+        <h2>Attention residuals across depth</h2>
+        <p class="preview">Research preview · <a href="https://github.com/Red-Eyed/stackformers/pull/7">PR #7</a></p>
+        <p>Instead of only summing a current branch into its residual stream, attention over depth can read previous representations with normalized weights. The full variant retains history; the proposal does not implement the block variant or cached decoding.</p>
+        <div class="equation">y = Σ softmax(z)<sub>i</sub> v<sub>i</sub> <span>z depth logits; v historical branch representations; y weighted readout. A scalar value per branch is used below for illustration.</span></div>
+        <div class="lab" data-demo="depth">
+          <div class="lab-header"><h3>Depth attention readout</h3><button type="button" data-reset>Reset</button></div>
+          <div class="controls">
+            <label>Input logit (value −1) <output for="depth-a">0</output><input id="depth-a" type="range" min="-4" max="4" step=".1" value="0"></label>
+            <label>Branch 1 logit (value 0.5) <output for="depth-b">1</output><input id="depth-b" type="range" min="-4" max="4" step=".1" value="1"></label>
+            <label>Branch 2 logit (value 2) <output for="depth-c">2</output><input id="depth-c" type="range" min="-4" max="4" step=".1" value="2"></label>
+          </div>
+          <div id="depth-weights"></div>
+          <div class="metrics"><div><span>Weighted readout</span><strong id="depth-result">—</strong></div><div><span>Sum of weights</span><strong id="depth-sum">—</strong></div></div>
+          <p class="caption">Logits here are direct controls; an actual attention-residual module computes them from its depth query and historical features. The scalar values and logits are synthetic.</p>
+        </div>
+      </section>
+
+      <section id="research">
+        <h2>Research roadmap</h2>
+        <p>These links track proposed changes and their tests. The PR status and source on GitHub are authoritative; proposed features should not be treated as part of a published package.</p>
+        <ul class="roadmap">
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/1">#1 · DyT and Derf</a><span>Reduction-free transforms</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/2">#2 · Native packed GQA</a><span>Grouped K/V heads in variable-length attention</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/3">#3 · Directional RoPE-ND</a><span>Directional frequency vectors, not full Compass-RoPE</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/4">#4 · Learnable sinks</a><span>LSE-based modulation and dense reference</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/5">#5 · Gated attention</a><span>Manually composed gated projected attention</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/6">#6 · Backend benchmark</a><span>Benchmark and explicit backend policy</span></li>
+          <li><a href="https://github.com/Red-Eyed/stackformers/pull/7">#7 · Full attention residuals</a><span>Depth-wise readouts for encoders</span></li>
+        </ul>
+        <p>See the <a href="https://github.com/Red-Eyed/stackformers/blob/main/docs/research.md">research guide</a> for reproducibility and citation. The simulations above are pedagogical, not neural-network benchmark results.</p>
+      </section>
+      <footer>Stackformers · <a href="https://github.com/Red-Eyed/stackformers/blob/main/LICENSE">MIT license</a> · <a href="https://github.com/Red-Eyed/stackformers/issues">Report a documentation issue</a></footer>
+    </main>
+  </div>
+  <noscript><p class="notice">Enable JavaScript for the interactive simulations. All documentation and source links remain available.</p></noscript>
+</body>
+</html>
