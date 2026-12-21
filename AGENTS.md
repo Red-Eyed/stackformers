@@ -134,8 +134,9 @@ only. Do not copy its architecture.
 
 ## Versioning
 
-Maintain the version in `pyproject.toml` under `[project].version`, synchronize it with
-`uv.lock`, and expose it at runtime through `stackformers.__version__`.
+Maintain the release version in [stackformers/_version.py](stackformers/_version.py).
+Hatch reads it into the distribution metadata, and `stackformers.__version__` reads
+that metadata at runtime. Version-only bumps leave `uv.lock` unchanged.
 
 Use Semantic Versioning:
 
