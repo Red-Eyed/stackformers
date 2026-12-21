@@ -20,11 +20,22 @@ jobs:
         python: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - id: setup-uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           version: "0.12.1"
           python-version: ${{ matrix.python }}
-          enable-cache: true
+          enable-cache: false
+      - name: Locate uv package cache
+        id: uv-cache
+        run: echo "path=$(uv cache dir)" >> "$GITHUB_OUTPUT"
+      - name: Cache uv packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.uv-cache.outputs.path }}
+          key: uv-packages-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-uv${{ steps.setup-uv.outputs.uv-version }}-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            uv-packages-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-uv${{ steps.setup-uv.outputs.uv-version }}-
       - uses: extractions/setup-just@v4
         with:
           just-version: "1.48.0"
@@ -32,5 +43,16 @@ jobs:
         run: uv sync --locked --group dev
       - name: Report environment
         run: uv run python -c "import platform, torch; print(platform.python_version()); print(torch.__version__)"
-      - name: Format, lint, type-check, and test
-        run: just check
+      - name: Check formatting
+        run: just fmt --check
+      - name: Lint
+        run: just lint
+      - name: Type-check
+        run: just types
+      - name: Run fast tests
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: --durations=15
+        run: just test-fast

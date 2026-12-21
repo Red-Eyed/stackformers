@@ -17,7 +17,7 @@ from stackformers.feedforward.factory import build_ff
 from stackformers.feedforward.hardswish_glu import HardSwishGLU
 from stackformers.feedforward.packed_hardswish_glu import PackedHardSwishGLU
 from tests.conftest import atol
-from tests.export_utils import ExportShapeMode, export_and_run
+from tests.export_utils import PACKED_ONNX_OPSET_CASES, ExportShapeMode, export_and_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,7 +141,7 @@ def onnx_source() -> HardSwishGLU:
 
 
 @pytest.mark.parametrize("shape_mode", tuple(ExportShapeMode), ids=lambda mode: mode.value)
-@pytest.mark.parametrize("opset_version", range(20, 26))
+@pytest.mark.parametrize("opset_version", PACKED_ONNX_OPSET_CASES)
 @pytest.mark.parametrize("flattened", [False, True], ids=["padded", "flat"])
 def test_onnx_export(
     onnx_source: HardSwishGLU,
