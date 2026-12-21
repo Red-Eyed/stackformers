@@ -1,0 +1,21 @@
+{
+  "name": "stackformers-docs",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test site-tests/*.test.mjs",
+    "test:browser": "node site-tests/browser-smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "vitepress": "1.6.4",
+    "vue": "3.5.47",
+    "vue-tsc": "3.4.1"
+  }
+}

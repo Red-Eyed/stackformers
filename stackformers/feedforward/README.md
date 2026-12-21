@@ -26,17 +26,22 @@ JSON serialization. Ordinary configs keep the original layout. Each constructor 
 its matching concrete config, and conversion updates the destination config accordingly. Measure complete
 blocks before selecting this variant for deployment.
 
-Each packed variant owns its activation and forward equation in a separate module. The existing
-state-conversion helpers handle weight ownership and trainability; factories handle selection.
+Each packed variant owns its activation and forward equation in a separate module. The
+state-conversion helpers handle weight ownership and trainability.
 No shared GLU behavior hierarchy is needed. Sequential projections in `GELUFFN` and
 `ReluSquaredFF` cannot be packed this way because the second projection consumes the activated
 result of the first.
 
-## Adding a new feed-forward
+## Construction and extension
 
-1. Add a config class to `config.py` (or reuse `FeedForwardConfig` if parameterisation is identical).
-2. Implement the class satisfying `FeedForward` structurally.
-3. Add a `case` branch in `factory.py::build_ff`.
+Pydantic uses `kind` to validate JSON against a concrete config. Each config's `build()` method
+constructs its module. `build_ff(config)` accepts any config that satisfies `FeedForwardSpec`
+and delegates to its `build()` method, including when called by a preset.
+
+To add a built-in variant, implement the `FeedForward` protocol structurally, define a config
+with its own `kind` and `build()` method, and include the config in `FeedForwardConfig`. An
+application can include a custom config in its own discriminated union and pass the validated
+config to `build_ff`.
 
 ## Optional dimension rounding
 

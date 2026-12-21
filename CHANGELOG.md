@@ -222,6 +222,25 @@ MINOR for backwards-compatible features, PATCH for bug fixes and internal change
   injectable through protocols. Bind source/query coordinate frames with closures
   and preserve versioned built-in geometry signatures in checkpoints.
 
+## [5.3.0]
+
+### Backwards Incompatible Changes
+
+- Raise the minimum PyTorch version from 2.2 to 2.5 for typed rotary buffers. Upgrade
+  PyTorch before installing this version in an environment pinned to PyTorch 2.2–2.4.
+  [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+
+### New Features
+
+- Select learnable 2D Compass frequencies through `RoPENDConfig` and `CompassFrequencies`.
+  Compass learns per-head polar frequencies with DFT mixing and requires shared coordinate
+  bounds and matching query and key head counts. [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+- Set `r_min` and `r_max` in `RoPENDConfig` as shared scalars or per-axis tuples. Tuple entries
+  follow `abs_positions` order, and scalar values broadcast across the axes.
+  [#3](https://github.com/Red-Eyed/stackformers/pull/3)
+- Build attention, attention bias, feed-forward, normalization, and positional modules directly
+  with `config.build()`. The factory functions also accept application-defined configs that
+  satisfy the corresponding construction protocol. [#16](https://github.com/Red-Eyed/stackformers/pull/16)
 
 ## [5.1.1]
 

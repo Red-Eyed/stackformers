@@ -1,22 +1,15 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING
 
-import torch.nn as nn
-
-from stackformers.norm.config import LayerNormConfig, NormConfig, RMSNormConfig
+from stackformers.norm.config import NormConfig
 
 if TYPE_CHECKING:
-    from stackformers.norm.protocols import Norm
+    from stackformers.norm.protocols import Norm, NormSpec
 
 __all__ = ["NormConfig", "build_norm"]
 
 
-def build_norm(config: NormConfig) -> Norm:
-    match config:
-        case RMSNormConfig():
-            return nn.RMSNorm(config.dim, eps=config.eps)
-        case LayerNormConfig():
-            return nn.LayerNorm(config.dim, eps=config.eps)
-        case _:
-            assert_never(config)
+def build_norm(config: NormSpec) -> Norm:
+    """Build the normalization layer described by the config."""
+    return config.build()

@@ -122,9 +122,13 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Documentation
 
+- [Visual concept guide](https://red-eyed.github.io/stackformers/concepts/) — illustrated operations and worked examples once the site is deployed. [Browse the source](docs/concepts/index.md).
+- [Website source and publishing instructions](docs/website.md)
+
 - [Examples and expected behavior](examples/README.md)
 - [Research reproducibility and citation](docs/research.md)
 - [API, layouts, configuration, and migration](docs/api-guide.md)
+- [Architecture and execution paths](docs/architecture.md)
 - [Spatial window attention and pooling](stackformers/attention2d/README.md)
 - [Composable 2D transformer encoders](stackformers/encoder2d/README.md)
 - [Deployment and inference](docs/inference.md)
@@ -134,14 +138,8 @@ See [compatibility evidence](docs/compatibility.md) and
 
 ## Development
 
-```bash
-git clone https://github.com/Red-Eyed/stackformers.git
-cd stackformers
-just sync
-just check
-```
-
-The [Justfile](Justfile) owns formatting, linting, type-checking, tests, and builds.
+See the [contributor runbook](CONTRIBUTING.md#development) for setup, focused tests, and the full
+local check. Start with [repository guidance](AGENTS.md) when changing the library.
 
 ## Citation and license
 

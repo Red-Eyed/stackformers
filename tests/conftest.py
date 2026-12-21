@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import torch
+from loky import cpu_count
 
 _ORIGINAL_WORKING_DIRECTORY = Path.cwd()
 
@@ -36,6 +37,20 @@ def pytest_configure(config: pytest.Config) -> None:
     config.args = [
         _absolute_collection_argument(config.rootpath, argument) for argument in config.args
     ]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
+    """Size the worker pool within the available CPU allocation."""
+    if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
+        return None
+
+    available_cpus = cpu_count(only_physical_cores=config.option.numprocesses == "auto")
+    try:
+        slurm_cpus = int(os.environ.get("SLURM_CPUS_PER_TASK", "0"))
+    except ValueError:
+        slurm_cpus = 0
+    return min(available_cpus, slurm_cpus) if slurm_cpus > 0 else available_cpus
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

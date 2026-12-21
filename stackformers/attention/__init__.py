@@ -24,8 +24,11 @@ from stackformers.attention.packed_cross_attn import PackedCrossAttention
 from stackformers.attention.packed_self_attn import PackedSelfAttention
 from stackformers.attention.protocols import (
     AttnBias,
+    AttnBiasSpec,
     CrossAttn,
+    CrossAttnSpec,
     SelfAttn,
+    SelfAttnSpec,
 )
 from stackformers.attention.self_attn import SelfAttention
 
@@ -44,10 +47,13 @@ __all__ = [
     "NoAttnBiasConfig",
     "DistanceBiasConfig",
     "SelfAttn",
+    "SelfAttnSpec",
     "CrossAttn",
+    "CrossAttnSpec",
     "CachedCrossAttentionWrapper",
     "CachedSelfAttentionWrapper",
     "AttnBias",
+    "AttnBiasSpec",
     "CrossAttentionKVCache",
     "DecoderCrossAttentionCache",
     "DecoderStepOutput",

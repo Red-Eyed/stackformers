@@ -1,8 +1,73 @@
 # Using Stackformers in research
 
-Stackformers supplies model components. Your experiment owns the dataset, preprocessing,
-training loop, evaluation, and scientific claims. The bundled synthetic examples demonstrate
-integration and numerical properties; they are not evidence of downstream accuracy.
+Start by defining the unit of comparison. An **architecture ablation** changes
+the equation or training objective and measures a task outcome. An **execution
+comparison** keeps the model and examples fixed, establishes numerical agreement,
+and measures throughput or memory under stated runtime conditions. The bundled
+programs use synthetic data to test integration, shapes, and numerical properties.
+
+## Establish numerical parity
+
+Run the [layout parity example](../examples/padded_and_packed.py) from a repository
+checkout with the locked development dependencies. It feeds the same tokens and
+positions into one encoder in padded and packed form and compares valid outputs.
+
+```bash
+uv run examples/padded_and_packed.py
+```
+
+For lengths 4 and 2 with width 64, the padded output is `(2, 4, 64)` and the packed
+output is `(6, 64)`. The two padded positions are excluded from the comparison.
+Record the error and the acceptance tolerance for your dtype and task. For training
+parity, compare gradients from the same loss reduction and valid tokens. Turn off
+dropout for the parity check, then test the stochastic training configuration separately.
+[Tensor layouts](./concepts/sequence-packing.md) · [Projection layouts](./concepts/projection-packing.md)
+
+## Design an operator ablation
+
+Start with a specific hypothesis and a baseline architecture. For example, when
+comparing SwiGLU and GELU, match model width and parameter budget, then report the
+actual hidden widths. This example changes the feed-forward operator while keeping
+the encoder configuration and parameter count fixed.
+
+```python
+import stackformers as sf
+
+baseline = sf.plain_encoder_config(dim=64, heads=1, num_layers=2, ff_mult=3.0)
+variant = baseline.model_copy(update={"ff": sf.GELUConfig(dim=64, mult=3.0)})
+
+baseline_model = sf.TransformerEncoder(baseline)
+variant_model = sf.TransformerEncoder(variant)
+
+assert baseline.ff.inner_dim == 128
+assert variant.ff.inner_dim == 192
+assert sum(p.numel() for p in baseline_model.parameters()) == sum(
+    p.numel() for p in variant_model.parameters()
+)
+```
+
+Train and evaluate both configurations on the same splits, with the same token
+budget, optimizer schedule, and evaluation protocol. Report the seed set,
+variance, and any policy for selecting checkpoints. Parameter matching controls
+one variable. Report runtime and task metrics separately.
+[Feed-forward operators](./concepts/feed-forward.md)
+
+For a geometric hypothesis, define the transformation and what should stay
+invariant. The [3D point encoder example](../examples/point_cloud_encoder.py) holds
+point features fixed, translates coordinates, and measures maximum output error.
+The [attention and position guide](./concepts/positional-encoding.md) describes the
+coordinate inputs.
+
+## Measure execution
+
+Use representative sequence lengths, batch sizes, and padding fractions. Warm up
+the path being measured, synchronize accelerator work before reading the timer,
+and collect repeated measurements. Report hardware, dtype, backend, input shapes,
+and whether results include compilation, layout conversion, or data transfer.
+For sequence throughput, use valid tokens as the numerator and report padding or
+allocation separately. For generation, report prefill and decode separately and
+name the cache and export strategies.
+[Backend and runtime evidence](./compatibility.md) · [Cache contracts](./inference.md)
 
 ## Record the implementation
 

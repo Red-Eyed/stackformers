@@ -13,6 +13,7 @@ from stackformers.all_valid_decoder import (
 from stackformers.attention import (
     AttnBias,
     AttnBiasConfig,
+    AttnBiasSpec,
     CachedCrossAttentionWrapper,
     CachedSelfAttentionWrapper,
     CrossAttention,
@@ -20,6 +21,7 @@ from stackformers.attention import (
     CrossAttentionKVCache,
     CrossAttentionVariantConfig,
     CrossAttn,
+    CrossAttnSpec,
     DecoderCrossAttentionCache,
     DecoderStepOutput,
     DistanceBiasConfig,
@@ -34,6 +36,7 @@ from stackformers.attention import (
     SelfAttentionConfig,
     SelfAttentionVariantConfig,
     SelfAttn,
+    SelfAttnSpec,
     build_attn_bias,
     build_cross_attn,
     build_self_attn,
@@ -89,6 +92,7 @@ from stackformers.feedforward import (
     GELUFFN,
     FeedForward,
     FeedForwardConfig,
+    FeedForwardSpec,
     GEGLUConfig,
     GELUConfig,
     HardSwishGLU,
@@ -120,15 +124,17 @@ from stackformers.mlm.protocols import EncoderLike, MaskingStrategy, Reconstruct
 from stackformers.mlm.wrapper import MLMOutput, MLMWrapper
 from stackformers.norm.config import LayerNormConfig, NormPlacement, RMSNormConfig
 from stackformers.norm.factory import NormConfig, build_norm
-from stackformers.norm.protocols import Norm
+from stackformers.norm.protocols import Norm, NormSpec
 from stackformers.packing import to_packed, to_unpacked
 from stackformers.positional import (
+    CompassFrequencies,
     LearnedPosEncoding,
     LearnedPosEncodingConfig,
     NoPosEncoding,
     NoPosEncodingConfig,
     PosEncoding,
     PosEncodingConfig,
+    PosEncodingSpec,
     RoPE1DConfig,
     RoPE2DConfig,
     RoPENDConfig,
@@ -220,16 +226,22 @@ __all__ = [
     "position_ids_from_packed",
     # protocols
     "PosEncoding",
+    "PosEncodingSpec",
     "SelfAttn",
+    "SelfAttnSpec",
     "CrossAttn",
+    "CrossAttnSpec",
     "CachedCrossAttentionWrapper",
     "CachedSelfAttentionWrapper",
     "AttnBias",
+    "AttnBiasSpec",
     "CrossAttentionKVCache",
     "DecoderCrossAttentionCache",
     "DecoderStepOutput",
     "FeedForward",
+    "FeedForwardSpec",
     "Norm",
+    "NormSpec",
     "EncoderLike",
     "MaskingStrategy",
     "ReconstructionHead",
@@ -255,6 +267,7 @@ __all__ = [
     "LayerNormConfig",
     "NormConfig",
     # configs — positional
+    "CompassFrequencies",
     "RoPE1DConfig",
     "RoPE2DConfig",
     "RoPENDConfig",

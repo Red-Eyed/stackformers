@@ -59,9 +59,9 @@ def test_self_variant_roundtrip(
     assert type(restored) is type(self_config)
     match self_config:
         case SelfAttentionConfig():
-            assert type(build_self_attn(restored, position)) is SelfAttention
+            assert type(restored.build(position)) is SelfAttention
         case PackedSelfAttentionConfig():
-            assert type(build_self_attn(restored, position)) is PackedSelfAttention
+            assert type(restored.build(position)) is PackedSelfAttention
 
 
 def test_cross_variant_roundtrip(
@@ -74,9 +74,9 @@ def test_cross_variant_roundtrip(
     assert type(restored) is type(cross_config)
     match cross_config:
         case CrossAttentionConfig():
-            assert type(build_cross_attn(restored, position)) is CrossAttention
+            assert type(restored.build(position)) is CrossAttention
         case PackedCrossAttentionConfig():
-            assert type(build_cross_attn(restored, position)) is PackedCrossAttention
+            assert type(restored.build(position)) is PackedCrossAttention
 
 
 def test_legacy_attention_json(position: NoPosEncoding) -> None:

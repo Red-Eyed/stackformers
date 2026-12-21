@@ -7,15 +7,16 @@ from typing import TYPE_CHECKING
 
 import torch
 import torch.nn as nn
-from einops import rearrange, repeat
+from einops import rearrange
 
+from stackformers.positional.config import RoPENDConfig
 from stackformers.positional.rope1d import _apply_rope
 
 if TYPE_CHECKING:
     from jaxtyping import Float
     from torch import Tensor
 
-    from stackformers.positional.config import RoPE2DConfig, RoPENDConfig
+    from stackformers.positional.config import RoPE2DConfig
 
 
 def _axis_frequency_ladder(minimum: float, maximum: float, bands: int) -> Float[Tensor, "bands"]:
@@ -51,8 +52,10 @@ class RotaryEmbeddingND(nn.Module):
     def __init__(self, config: RoPENDConfig | RoPE2DConfig) -> None:
         """Build one frequency ladder per axis, outside the attention forward path."""
         super().__init__()
+        if isinstance(config, RoPENDConfig) and config.frequencies.kind != "axial":
+            raise ValueError("Use build_pos_encoding to construct Compass RoPE")
         self.coords = config.coords
-        self.register_buffer("inv_freq", _frequency_ladder(config), persistent=False)
+        self.inv_freq = nn.Buffer(_frequency_ladder(config), persistent=False)
 
     @torch.no_grad()
     def _freqs_from_positions(self, positions: Float[Tensor, "... c"]) -> Float[Tensor, "... dh"]:
@@ -61,7 +64,7 @@ class RotaryEmbeddingND(nn.Module):
         angles = coordinates * self.inv_freq.float()
         half = rearrange(angles, "... c bands -> ... (c bands)")
         # Rotation pairs channel i with i + dh/2; both need the same axis angle.
-        return repeat(half, "... half -> ... (copies half)", copies=2)
+        return torch.cat((half, half), dim=-1)
 
     def _encode(
         self,

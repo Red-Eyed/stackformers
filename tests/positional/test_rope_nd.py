@@ -4,9 +4,10 @@ import math
 
 import pytest
 import torch
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from stackformers.positional.config import RoPENDConfig
+from stackformers.positional.config import PosEncodingConfig, RoPENDConfig
+from stackformers.positional.factory import build_pos_encoding
 from stackformers.positional.rope_nd import RotaryEmbeddingND
 from tests.conftest import atol
 
@@ -241,3 +242,63 @@ def test_rejects_single_band_per_axis() -> None:
 def test_rejects_inverted_range() -> None:
     with pytest.raises(ValidationError, match="must exceed r_min"):
         RoPENDConfig(dim_head=64, coords=2, r_min=100.0, r_max=1.0)
+
+
+def test_legacy_scalar_config_round_trip() -> None:
+    adapter = TypeAdapter(PosEncodingConfig)
+    legacy = '{"kind":"rope_nd","coords":2,"dim_head":64,"r_min":0.5,"r_max":100.0}'
+    config = adapter.validate_json(legacy)
+    assert isinstance(config, RoPENDConfig)
+    assert config.frequencies.kind == "axial"
+    assert config.axis_ranges == ((0.5, 100.0), (0.5, 100.0))
+    payload = config.model_dump(mode="json")
+    assert payload["r_min"] == 0.5
+    assert payload["r_max"] == 100.0
+    assert adapter.validate_json(adapter.dump_json(config)) == config
+    assert isinstance(build_pos_encoding(config), RotaryEmbeddingND)
+
+
+def test_mixed_axis_bounds_round_trip() -> None:
+    config = RoPENDConfig(dim_head=12, coords=3, r_min=0.5, r_max=(10.0, 20.0, 30.0))
+    assert config.axis_ranges == ((0.5, 10.0), (0.5, 20.0), (0.5, 30.0))
+    payload = config.model_dump(mode="json")
+    assert payload["r_min"] == 0.5
+    assert payload["r_max"] == [10.0, 20.0, 30.0]
+    assert RoPENDConfig.model_validate_json(config.model_dump_json()) == config
+
+
+def test_per_axis_units_do_not_change_rotation(
+    device_dtype: tuple[torch.device, torch.dtype],
+) -> None:
+    device, dtype = device_dtype
+    shared = RoPENDConfig(dim_head=12, coords=3, r_min=0.5, r_max=10.0)
+    per_axis = RoPENDConfig(
+        dim_head=12, coords=3, r_min=(0.5, 5.0, 50.0), r_max=(10.0, 100.0, 1000.0)
+    )
+    axes = torch.tensor([1.0, 10.0, 100.0], device=device)
+    positions = torch.rand(5, 3, device=device)
+    q = torch.randn(5, 2, 12, device=device, dtype=dtype)
+    k = torch.randn_like(q)
+    expected = RotaryEmbeddingND(shared).to(device).forward_packed(q, k, positions, positions)
+    scaled_positions = positions * axes
+    actual = (
+        RotaryEmbeddingND(per_axis)
+        .to(device)
+        .forward_packed(q, k, scaled_positions, scaled_positions)
+    )
+    torch.testing.assert_close(actual, expected, atol=atol(dtype), rtol=atol(dtype))
+
+
+@pytest.mark.parametrize(
+    ("r_min", "r_max", "message"),
+    [
+        ((0.5,), 1.0, "r_min must contain 2 values"),
+        (0.5, (1.0,), "r_max must contain 2 values"),
+        ((0.5, 2.0), (1.0, 1.0), r"r_max\[1\].*must exceed r_min"),
+    ],
+)
+def test_rejects_invalid_axis_bounds(
+    r_min: float | tuple[float, ...], r_max: float | tuple[float, ...], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        RoPENDConfig(dim_head=8, coords=2, r_min=r_min, r_max=r_max)

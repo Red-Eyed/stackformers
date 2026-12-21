@@ -115,8 +115,8 @@ the source untouched. Packing requires all projections in a group to share `requ
 Optimizer state, existing gradients, hooks and parameter aliases are not migrated.
 `unpack()` restores ordinary checkpoint names; packed checkpoints load into their matching
 packed class. Use `PackedSelfAttentionConfig` or `PackedCrossAttentionConfig` to construct
-packed projections directly through `build_self_attn` or `build_cross_attn`. Each constructor
-accepts its own concrete config; only factory inputs use the discriminated variant union.
+packed projections directly with `config.build(pos_encoding)`. The `build_self_attn` and
+`build_cross_attn` factories delegate to the config and pass through the collaborators.
 The `kind` field survives JSON serialization so presets reconstruct the checkpoint layout.
 Legacy attention JSON without `kind` selects ordinary attention. Conversion also changes the
 module's config to the destination variant. Both layouts work with the existing cache wrappers.
@@ -133,12 +133,14 @@ and workload-dependent precision selection belong in deployment tooling.
 ## Extending
 
 To add a new attention variant, create a new `nn.Module` that satisfies the `SelfAttn` or
-`CrossAttn` protocol, including its keyword-only visibility argument. For config-based construction,
-add a discriminated config variant and a matching factory arm. Default calls preserve legacy
-attention collaborator calls; using an override requires the collaborator to implement the
+`CrossAttn` protocol, including its keyword-only visibility argument. Add a config with a
+`kind` discriminator and a `build()` method that accepts the collaborators for that attention
+family. Include the config in the corresponding union. Default calls preserve legacy attention
+collaborator calls. Using a visibility override requires the collaborator to implement the
 updated protocol.
 
-To add a new attention bias, write an `nn.Module` satisfying `AttnBias` (take `PaddedTensor`, return a broadcastable `(b, h, n, s)` tensor or `None`), give it a config with a `kind` discriminator, join it to the `AttnBiasConfig` union, and add one `match` arm to `build_attn_bias`.
+An attention bias variant follows the same config pattern. Its module satisfies `AttnBias`
+by accepting a `PaddedTensor` and returning a broadcastable `(b, h, n, s)` tensor or `None`.
 
 Packed execution takes `PackedTensor` directly, including at the varlen/fallback boundary;
 callers do not construct a second metadata record. Cached cross-attention accepts a

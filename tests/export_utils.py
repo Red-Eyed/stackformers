@@ -31,15 +31,21 @@ REQUIRED_ONNX_OPSET_VERSIONS = tuple(
 OPTIONAL_ONNX_OPSET_VERSIONS = tuple(
     version for version in ONNX_OPSET_VERSIONS if version not in REQUIRED_ONNX_OPSET_VERSIONS
 )
+FAST_ONNX_OPSET_VERSIONS = (REQUIRED_ONNX_OPSET_VERSIONS[0], REQUIRED_ONNX_OPSET_VERSIONS[-1])
 
 
 def _onnx_opset_case(opset_version: int) -> ParameterSet:
-    """Label compatibility coverage without predicting whether a whole test will fail."""
+    """Label compatibility coverage and select representative CI cases."""
     coverage = "required" if opset_version in REQUIRED_ONNX_OPSET_VERSIONS else "optional"
-    return pytest.param(opset_version, id=f"{coverage}-opset-{opset_version}")
+    marks = () if opset_version in FAST_ONNX_OPSET_VERSIONS else (pytest.mark.slow,)
+    return pytest.param(opset_version, id=f"{coverage}-opset-{opset_version}", marks=marks)
 
 
 ONNX_OPSET_CASES = tuple(_onnx_opset_case(version) for version in ONNX_OPSET_VERSIONS)
+PACKED_ONNX_OPSET_CASES = tuple(
+    pytest.param(version, marks=() if version in (20, 25) else (pytest.mark.slow,))
+    for version in range(20, 26)
+)
 
 
 class ExportShapeMode(StrEnum):

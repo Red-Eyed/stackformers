@@ -63,7 +63,7 @@ def test_hidden_width(
     restored = TypeAdapter(FeedForwardConfig).validate_json(config.model_dump_json())
     assert restored == config
     assert restored.inner_dim == expected
-    module = build_ff(restored)
+    module = restored.build()
     assert isinstance(module, torch.nn.Module)
     assert any(
         expected in parameter.shape or 2 * expected in parameter.shape
