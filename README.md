@@ -107,6 +107,17 @@ Presets build components from discriminated Pydantic configurations. For deeper 
 wire modules directly or implement an owning module's protocol. The
 [configuration and API guide](docs/api-guide.md) covers both approaches.
 
+### Experimental attention residual encoder
+
+For depth-wise residual experiments, manually assemble `AttentionResidualLayer` modules
+with separate `AttentionResidualRead` collaborators before the attention and FF branches,
+then use `AttentionResidualEncoder` with an independent final read. Each token attends
+over the embedding and previous branch outputs, not over other tokens. The full-history
+reference preserves padded/packed token semantics but is deliberately not a fused or
+Block AttnRes implementation. It does not change the standard Encoder or decoder paths.
+
+Reference: [Attention Residuals](https://arxiv.org/abs/2603.15031).
+
 ## Compatibility and limits
 
 - Global attention uses PyTorch SDPA. Eligible CUDA fp16/bf16 packed workloads use

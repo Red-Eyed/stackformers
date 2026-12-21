@@ -40,6 +40,12 @@ from stackformers.attention import (
     build_self_attn,
 )
 from stackformers.attention.masking import CrossAttentionMask, SelfAttentionMask
+from stackformers.attention_residuals import (
+    AttentionResidualEncoder,
+    AttentionResidualLayer,
+    AttentionResidualRead,
+    DepthRead,
+)
 from stackformers.config import DecoderConfig, EncoderConfig, LayerConfig
 from stackformers.cross_attender import (
     CrossAttenderLayer,
@@ -294,6 +300,10 @@ __all__ = [
     "build_cross_attn",
     "build_self_attn",
     # transformer blocks
+    "AttentionResidualEncoder",
+    "AttentionResidualLayer",
+    "AttentionResidualRead",
+    "DepthRead",
     "TransformerLayerBase",
     "TransformerLayer",
     "PostNormTransformerLayer",
