@@ -15,6 +15,7 @@ from stackformers._projection_packing import load_packed_state, load_unpacked_st
 from stackformers._result import unwrap_or_raise
 from stackformers.attention.bias import NoAttnBias
 from stackformers.attention.config import PackedSelfAttentionConfig, SelfAttentionConfig
+from stackformers.attention.gqa import supports_compact_kv
 from stackformers.attention.masking import SelfAttentionMask, resolve_self_mask
 from stackformers.attention.ops import (
     _repeat_padded_kv_heads,
@@ -139,7 +140,7 @@ class PackedSelfAttention(nn.Module):
         q = self.q_norm(rearrange(projected_q, "nt (h d) -> nt h d", h=h))
         k = self.k_norm(rearrange(projected_k, "nt (h d) -> nt h d", h=kv_h))
         v = rearrange(projected_v, "nt (h d) -> nt h d", h=kv_h)
-        if groups > 1:
+        if groups > 1 and not supports_compact_kv(self.pos_encoding):
             k = repeat(k, "nt h d -> nt (h g) d", g=groups)
             v = repeat(v, "nt h d -> nt (h g) d", g=groups)
         q, k = self.pos_encoding.forward_packed(q, k, input.abs_positions, input.abs_positions)

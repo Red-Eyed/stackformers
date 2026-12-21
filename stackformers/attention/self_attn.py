@@ -11,6 +11,7 @@ from typing_extensions import override
 
 from stackformers._result import unwrap_or_raise
 from stackformers.attention.bias import NoAttnBias
+from stackformers.attention.gqa import supports_compact_kv
 from stackformers.attention.masking import SelfAttentionMask, resolve_self_mask
 from stackformers.attention.ops import (
     _repeat_padded_kv_heads,
@@ -98,7 +99,7 @@ class SelfAttention(nn.Module):
         q = self.q_norm(rearrange(self.to_q(x), "nt (h d) -> nt h d", h=h))
         k = self.k_norm(rearrange(self.to_k(x), "nt (h d) -> nt h d", h=kv_h))
         v = rearrange(self.to_v(x), "nt (h d) -> nt h d", h=kv_h)
-        if groups > 1:
+        if groups > 1 and not supports_compact_kv(self.pos_encoding):
             k = repeat(k, "nt h d -> nt (h g) d", g=groups)
             v = repeat(v, "nt h d -> nt (h g) d", g=groups)
         q, k = self.pos_encoding.forward_packed(q, k, input.abs_positions, input.abs_positions)

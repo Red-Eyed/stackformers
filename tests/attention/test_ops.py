@@ -227,3 +227,34 @@ def test_packed_mask_kernel_routing(monkeypatch: pytest.MonkeyPatch, custom_mask
     output = ops.packed_attn_or_fallback(q, q, q, seq, seq, True, None, None, allowed)
     assert calls == ([] if custom_mask else [(True, None)])
     torch.testing.assert_close(output, q)
+
+
+def test_compact_gqa_packed_fallback_matches_explicit_repeat(
+    device_dtype: tuple[torch.device, torch.dtype], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from einops import repeat
+
+    from stackformers.attention import ops
+    from stackformers.sequence import PackedSequence
+
+    device, dtype = device_dtype
+    seq = PackedSequence(
+        cu_seqlens=torch.tensor([0, 3, 5], dtype=torch.long, device=device),
+        max_seqlen=3,
+    )
+    q = torch.randn(5, 4, 8, device=device, dtype=dtype)
+    k = torch.randn(5, 2, 8, device=device, dtype=dtype)
+    v = torch.randn_like(k)
+    monkeypatch.setattr(ops, "try_varlen_attn", lambda *args: None)
+    compact = ops.packed_attn_or_fallback(q, k, v, seq, seq, False, None, None)
+    expanded = ops.packed_attn_or_fallback(
+        q,
+        repeat(k, "nt h d -> nt (h g) d", g=2),
+        repeat(v, "nt h d -> nt (h g) d", g=2),
+        seq,
+        seq,
+        False,
+        None,
+        None,
+    )
+    torch.testing.assert_close(compact, expanded)

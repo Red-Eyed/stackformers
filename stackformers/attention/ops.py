@@ -155,7 +155,7 @@ def packed_attn_or_fallback(
 ) -> Tensor:
     """Run varlen attention; fall back to padded SDPA when it is unavailable.
 
-    Inputs and output are all packed: q/k/v are (nt, h, d), result is (nt_q, h, d).
+    Inputs and output are packed. KV heads may be fewer than query heads.
     ``try_varlen_attn`` owns the experimental kernel and its warnings; ``None`` from it means
     take the padded SDPA path — silently for the expected CPU/float32/export route, or after
     a warning when the kernel was eligible but unavailable.
@@ -171,6 +171,11 @@ def packed_attn_or_fallback(
     q_pad, q_mask = _packed_heads_to_padded(q, q_seq.cu_seqlens, b, q_seq.max_seqlen)
     k_pad, k_mask = _packed_heads_to_padded(k, k_seq.cu_seqlens, b, k_seq.max_seqlen)
     v_pad, _ = _packed_heads_to_padded(v, k_seq.cu_seqlens, b, k_seq.max_seqlen)
+    # Keep the established CPU/export SDPA path compatible with older torch versions.
+    if q_pad.shape[1] != k_pad.shape[1]:
+        groups = q_pad.shape[1] // k_pad.shape[1]
+        k_pad = _repeat_padded_kv_heads(k_pad, groups)
+        v_pad = _repeat_padded_kv_heads(v_pad, groups)
     out_pad = padded_sdpa(q_pad, k_pad, v_pad, k_mask, causal, window_size, bias, allowed_pairs)
     return _padded_heads_to_packed(out_pad, q_mask)
 
