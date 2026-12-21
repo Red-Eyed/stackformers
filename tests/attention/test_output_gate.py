@@ -12,10 +12,12 @@ from tests.conftest import atol
 DIM, HEADS, DH = 32, 4, 8
 
 
-@pytest.fixture(params=[
-    HeadwiseGateConfig(dim=DIM, heads=HEADS),
-    ChannelwiseGateConfig(dim=DIM, heads=HEADS, dim_head=DH),
-])
+@pytest.fixture(
+    params=[
+        HeadwiseGateConfig(dim=DIM, heads=HEADS),
+        ChannelwiseGateConfig(dim=DIM, heads=HEADS, dim_head=DH),
+    ]
+)
 def gate(
     request: pytest.FixtureRequest, device_dtype: tuple[torch.device, torch.dtype]
 ) -> HeadwiseGate | ChannelwiseGate:
