@@ -267,7 +267,8 @@ __all__ = [
     "LearnedPosEncoding",
     # attention
     "LearnableAttentionSink",
-    "LearnableSinkConfig",    "PackedSelfAttentionConfig",
+    "LearnableSinkConfig",
+    "PackedSelfAttentionConfig",
     "PackedCrossAttentionConfig",
     "SelfAttentionVariantConfig",
     "CrossAttentionVariantConfig",
