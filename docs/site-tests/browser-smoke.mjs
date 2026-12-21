@@ -90,12 +90,12 @@ try {
 
   await visit('concepts/attention-masks.html')
   assert.match(await summary(), /15 visible pairs/)
-  await page.getByLabel('Visibility').selectOption('bidirectional')
+  await page.getByRole('combobox', { name: 'Visibility' }).selectOption('bidirectional')
   assert.match(await summary(), /25 visible pairs/)
 
   await visit('concepts/grouped-query-attention.html')
-  await page.getByLabel('Query heads').selectOption('12')
-  await page.getByLabel('K/V heads').selectOption('3')
+  await page.getByRole('combobox', { name: 'Query heads' }).selectOption('12')
+  await page.getByRole('combobox', { name: 'K/V heads' }).selectOption('3')
   assert.match(await summary(), /4 queries per K\/V head.*3 of 12/)
   await page.getByRole('button', { name: 'Reset' }).click()
   assert.match(await summary(), /2 of 8/)
@@ -118,7 +118,7 @@ try {
   await visit('concepts/kv-cache.html')
   await page.getByRole('button', { name: 'Decode one token' }).click()
   assert.match(await summary(), /1 of 5 slots valid/)
-  await page.getByLabel('Cache layout').selectOption('growing')
+  await page.getByRole('combobox', { name: 'Cache layout' }).selectOption('growing')
   assert.match(await summary(), /1 of 1 slots valid/)
 
   await visit('concepts/spatial-pooling.html')
